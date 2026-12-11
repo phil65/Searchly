@@ -53,9 +53,9 @@ configs that build clients lazily).
 
 ```bash
 uv sync --all-extras                 # setup (extras: exa, brave_search_python_client, all)
-uv run pytest                        # unit tests (integration tests deselected)
+uv run pytest -n auto               # unit tests (integration tests deselected)
 uv run pytest -m integration         # live API tests; each skips without its API key
-uvx ruff check . && uvx ruff format --check .
+uv run ruff check . && uv run ruff format --check .   # pinned in the lint group
 uv run ty check                      # type check (src only); warnings fail CI
 uv run mknodes build                 # docs (or `duty build` / `duty serve`)
 uv run deptry src                    # dependency hygiene
@@ -63,7 +63,8 @@ uv build
 ```
 
 `duties.py` wraps these: `duty test`, `duty lint`, `duty lint_check`, `duty build`, `duty serve`,
-`duty update`. Pre-commit (prek) runs ruff, tombi, ty and pytest on commit.
+`duty update`. Pre-commit (prek) runs ruff, tombi and ty on commit and pytest on push
+(`prek install` sets up both hooks).
 
 ## Conventions
 
@@ -71,8 +72,11 @@ uv build
 - Ruff with a large rule set (`pyproject.toml`), line length 100, preview formatting.
 - All clients are async; constructor args are keyword-only; API key falls back to an env var
   and a missing key raises `ValueError` (Tavily: `MissingAPIKeyError`).
-- Unsupported filters (e.g. country/language on Exa) are accepted and ignored, so every client
-  satisfies the protocol signature. Provider-specific options are extra keyword args.
+- Unsupported filters (e.g. language on Exa, country on JigsawStack) are accepted and ignored,
+  so every client satisfies the protocol signature. Where an API has its own name or format for
+  a common option, the client maps it (Brave language codes, Exa `user_location`, Tavily country
+  names, LinkUp `maxResults`) and caps `max_results` at the API's limit. Provider-specific
+  options are extra keyword args.
 - Optional SDKs (`brave_search_python_client`, `exa_py`) are imported inside `__init__`, so
   `import searchly` works without the extras; instantiating the client then raises `ImportError`.
 
@@ -82,24 +86,25 @@ Per-provider REST APIs. None is pinned to an API version beyond the path prefix 
 
 | Spec | URL | Targets | Code | Update check |
 |---|---|---|---|---|
-| Brave Search API (via `brave-search-python-client`) | https://api-dashboard.search.brave.com/app/documentation/web-search/get-started | unpinned (tracks latest SDK) | `src/searchly/providers/brave_provider/` | same URL, SDK releases on PyPI |
+| Brave Search API (via `brave-search-python-client`) | https://api-dashboard.search.brave.com/app/documentation/web-search/get-started | unpinned (tracks latest SDK; checked 2026-12 against 0.4.27) | `src/searchly/providers/brave_provider/` | same URL, SDK releases on PyPI |
 | DataForSEO SERP API (Google organic / news live advanced) | https://docs.dataforseo.com/v3/serp/google/organic/live/advanced/ | API v3 (`https://api.dataforseo.com/v3`) | `src/searchly/providers/dataforseo_provider/` | same URL |
-| Exa search (via `exa-py>=2.0.0`) | https://docs.exa.ai/reference/search | unpinned (tracks latest SDK) | `src/searchly/providers/exa_provider/` | same URL, `exa-py` releases on PyPI |
+| Exa search (via `exa-py>=2.30.0`) | https://docs.exa.ai/reference/search | unpinned (tracks latest SDK; checked 2026-12 against exa-py 2.30) | `src/searchly/providers/exa_provider/` | same URL, `exa-py` releases on PyPI |
 | JigsawStack AI web search | https://jigsawstack.com/docs/api-reference/web/ai-search | API v1 (`https://api.jigsawstack.com/v1`) | `src/searchly/providers/jigsawstack_provider/` | same URL |
-| Kagi Search + Summarizer API | https://help.kagi.com/kagi/api/search.html | API v0 (`https://kagi.com/api/v0`) | `src/searchly/providers/kagi_provider/` | same URL, https://help.kagi.com/kagi/api/summarizer.html |
-| Linkup search | https://docs.linkup.so/pages/documentation/api-reference/endpoint/post-search | API v1 (`https://api.linkup.so/v1`) | `src/searchly/providers/linkup_provider/` | same URL |
-| Search1API | https://www.search1api.com/docs | unpinned (tracks latest) | `src/searchly/providers/search1_provider/` | same URL |
+| Kagi Search + Summarizer API | https://help.kagi.com/kagi/api/search.html | API v0 (`https://kagi.com/api/v0`; Kagi calls it legacy since v1 exists, not migrated yet) | `src/searchly/providers/kagi_provider/` | same URL, https://help.kagi.com/kagi/api/summarizer.html |
+| Linkup search | https://docs.linkup.so/pages/documentation/api-reference/endpoint/post-search | API v1 (`https://api.linkup.so/v1`; checked 2026-12) | `src/searchly/providers/linkup_provider/` | same URL |
+| Search1API | https://s1.dev/docs/basic/search | unpinned (tracks latest; checked 2026-12 against `https://api.search1api.com/openapi.json`) | `src/searchly/providers/search1_provider/` | same URL |
 | SerpApi Google Search | https://serpapi.com/search-api | unpinned (tracks latest) | `src/searchly/providers/serpapi_provider/` | same URL |
 | Serper (Google search / news) | https://serper.dev | unpinned (tracks latest; no public reference beyond the playground) | `src/searchly/providers/serper_provider/` | same URL |
-| Tavily search | https://docs.tavily.com/documentation/api-reference/endpoint/search | unpinned (tracks latest) | `src/searchly/providers/tavily_provider/` | same URL |
-| You.com search / news | https://docs.you.com/api-reference/search/v1-search | unpinned (`https://api.ydc-index.io`) | `src/searchly/providers/you_provider/` | same URL |
+| Tavily search | https://docs.tavily.com/documentation/api-reference/endpoint/search | unpinned (tracks latest; checked 2026-12) | `src/searchly/providers/tavily_provider/` | same URL |
+| You.com search / news | https://you.com/docs/api-reference/search/v1-search | legacy endpoints (`https://api.ydc-index.io/search`, `/news`); not migrated to `POST https://ydc-index.io/v1/search` yet | `src/searchly/providers/you_provider/` | same URL |
 
 ## Pitfalls
 
 - Copier-managed project (`.copier-answers.yml`, template `copier-phil65`): workflows,
   `duties.py`, `.pre-commit-config.yaml`, `mkdocs.yml` and most of `pyproject.toml` come from the
   template. Don't hand-edit template-owned parts; add dependencies below the
-  `# Only add below (Copier)` markers. `uv.lock` is gitignored.
+  `# Only add below (Copier)` markers. `uv.lock` is gitignored; `mknodes.lock` (pinned
+  external docs inputs, written by `mknodes build`) is tracked.
 - `tests/test_providers.py` is marked `integration` and deselected by default
   (`addopts = ["-m", "not integration"]`); they hit real, paid APIs. Env vars:
   `BRAVE_API_KEY`, `DATAFORSEO_LOGIN`/`DATAFORSEO_PASSWORD`, `EXA_API_KEY`,
@@ -108,7 +113,7 @@ Per-provider REST APIs. None is pinned to an API version beyond the path prefix 
   pytest doesn't exit with "no tests".
 - Brave needs the `brave_search_python_client` extra (pulls `psutil`, which that SDK imports
   without declaring it; deptry flags it as DEP002, that's expected). Exa needs the `exa` extra
-  (`exa-py>=2.0`, uses `AsyncExa.search(contents=...)`).
+  (`exa-py>=2.30`, uses `AsyncExa.search(contents=...)`).
 - `ty` checks with all extras installed; keep `# ty: ignore[...]` targeted. Mypy is no longer used.
 - Docs are the mknodes default site: `README.md` is the index page, API pages are
   generated from docstrings. `docs/` is empty on purpose.
