@@ -111,8 +111,9 @@ Per-provider REST APIs. None is pinned to an API version beyond the path prefix 
   `JIGSAWSTACK_API_KEY`, `KAGI_API_KEY`, `LINKUP_API_KEY`, `SEARCH1API_KEY`, `SERPAPI_KEY`,
   `SERPER_API_KEY`, `TAVILY_API_KEY`, `YOU_API_KEY`. `tests/test_searchly.py` is a placeholder so
   pytest doesn't exit with "no tests".
-- Brave needs the `brave_search_python_client` extra (pulls `psutil`, which that SDK imports
-  without declaring it; deptry flags it as DEP002, that's expected). Exa needs the `exa` extra
+- Brave needs the `brave_search_python_client` extra (also pulls `click`, `httpx` and `psutil`,
+  which that SDK imports without declaring them; deptry ignores them for DEP002 in
+  `pyproject.toml`). Exa needs the `exa` extra
   (`exa-py>=2.30`, uses `AsyncExa.search(contents=...)`).
 - `ty` checks with all extras installed; keep `# ty: ignore[...]` targeted. Mypy is no longer used.
 - Docs are the mknodes default site: `README.md` is the index page, API pages are

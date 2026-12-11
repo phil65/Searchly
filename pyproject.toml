@@ -66,8 +66,20 @@ Source = "https://github.com/phil65/Searchly"
 "Spec: You.com" = "https://you.com/docs/api-reference/search/v1-search"
 
 [project.optional-dependencies]
-all = ["brave-search-python-client>=0.4.27", "psutil>=7.2.2", "exa-py>=2.30.0"]
-brave_search_python_client = ["brave-search-python-client>=0.4.27", "psutil>=7.2.2"]
+all = [
+  "brave-search-python-client>=0.4.27",
+  "click>=8.5.1",
+  "httpx>=0.28.1",
+  "psutil>=7.2.2",
+  "exa-py>=2.30.0",
+]
+# brave-search-python-client imports click, httpx and psutil without declaring them
+brave_search_python_client = [
+  "brave-search-python-client>=0.4.27",
+  "click>=8.5.1",
+  "httpx>=0.28.1",
+  "psutil>=7.2.2",
+]
 exa = ["exa-py>=2.30.0"]
 
 [dependency-groups]
@@ -107,6 +119,10 @@ exclude_lines = [
   "except ImportError",
   'if __name__ == "__main__":',
 ]
+
+[tool.deptry.per_rule_ignores]
+# Undeclared imports of brave-search-python-client, declared in our brave extras
+DEP002 = ["click", "httpx", "psutil"]
 
 [tool.mknodes]
 allowed-commit-types = [
