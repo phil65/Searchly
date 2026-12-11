@@ -39,12 +39,12 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "anyenv[httpx2]>=3.0.0",
-  "pydantic",
+  "anyenv[httpx2]>=4.1.0",
+  "pydantic>=2.14.4",
 
   # Only add below (Copier)
-  "httpx2>=2.16",
-  "schemez>=2.1.5",
+  "httpx2>=2.18.1",
+  "schemez>=2.8.0",
 ]
 
 [project.urls]
@@ -66,9 +66,9 @@ Source = "https://github.com/phil65/Searchly"
 "Spec: You.com" = "https://docs.you.com/api-reference/search/v1-search"
 
 [project.optional-dependencies]
-all = ["brave-search-python-client", "psutil", "exa-py>=2.0.0"]
-brave_search_python_client = ["brave-search-python-client", "psutil"]
-exa = ["exa-py>=2.0.0"]
+all = ["brave-search-python-client>=0.4.27", "psutil>=7.2.2", "exa-py>=2.30.0"]
+brave_search_python_client = ["brave-search-python-client>=0.4.27", "psutil>=7.2.2"]
+exa = ["exa-py>=2.30.0"]
 
 [dependency-groups]
 dev = [
