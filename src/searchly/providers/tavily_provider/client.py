@@ -21,15 +21,57 @@ from searchly.base import (
 from searchly.exceptions import InvalidAPIKeyError, MissingAPIKeyError, UsageLimitExceededError
 
 
-SearchDepth = Literal["basic", "advanced"]
+SearchDepth = Literal["basic", "advanced", "fast", "ultra-fast"]
+
+# Tavily rejects `max_results` above 20.
+MAX_RESULTS = 20
+
+# Tavily's `country` values (lowercase English names) for our country codes; Hong Kong
+# is not in its list. Tavily applies `country` to the general topic only.
+TAVILY_COUNTRIES: dict[str, str] = {
+    "AR": "argentina",
+    "AU": "australia",
+    "AT": "austria",
+    "BE": "belgium",
+    "BR": "brazil",
+    "CA": "canada",
+    "CL": "chile",
+    "CN": "china",
+    "DK": "denmark",
+    "FI": "finland",
+    "FR": "france",
+    "DE": "germany",
+    "IN": "india",
+    "ID": "indonesia",
+    "IT": "italy",
+    "JP": "japan",
+    "KR": "south korea",
+    "MY": "malaysia",
+    "MX": "mexico",
+    "NL": "netherlands",
+    "NZ": "new zealand",
+    "NO": "norway",
+    "PH": "philippines",
+    "PL": "poland",
+    "PT": "portugal",
+    "RU": "russia",
+    "SA": "saudi arabia",
+    "ZA": "south africa",
+    "ES": "spain",
+    "SE": "sweden",
+    "CH": "switzerland",
+    "TW": "taiwan",
+    "TR": "turkey",
+    "GB": "united kingdom",
+    "US": "united states",
+}
 
 
 class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
     """Async client for Tavily API.
 
-    Note: Tavily does not support country/language filtering directly.
-    These parameters are accepted for protocol compatibility but are ignored.
-    News search is implemented via the topic="news" parameter.
+    Note: Tavily boosts (doesn't filter) results by country (web search only) and
+    language. News search is implemented via the topic="news" parameter.
     """
 
     def __init__(self, *, api_key: str | None = None):
@@ -70,7 +112,7 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             "search_depth": search_depth,
             "topic": topic,
             "days": days,
-            "max_results": max_results,
+            "max_results": min(max_results, MAX_RESULTS),
             "include_domains": include_domains,
             "exclude_domains": exclude_domains,
             "include_answer": False,
@@ -78,6 +120,8 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             "include_images": False,
             **kwargs,
         }
+        # Like Tavily's SDK: unset options are left out, not sent as null.
+        data = {key: value for key, value in data.items() if value is not None}
 
         async with self._client_creator() as client:
             response = await client.post("/search", content=anyenv.dump_json(data))
@@ -111,10 +155,10 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
-            country: Ignored (Tavily does not support country filtering).
-            language: Ignored (Tavily does not support language filtering).
-            search_depth: Search depth ("basic" or "advanced").
+            max_results: Maximum number of results to return (Tavily returns at most 20).
+            country: Country whose results are boosted (Hong Kong is not supported).
+            language: Language whose results are boosted.
+            search_depth: Search depth ("basic", "advanced", "fast", "ultra-fast").
             days: Number of days back to search.
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
@@ -131,6 +175,8 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             max_results=max_results,
             include_domains=include_domains,
             exclude_domains=exclude_domains,
+            country=TAVILY_COUNTRIES.get(country) if country else None,
+            language=language,
             **kwargs,
         )
 
@@ -161,10 +207,10 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
-            country: Ignored (Tavily does not support country filtering).
-            language: Ignored (Tavily does not support language filtering).
-            search_depth: Search depth ("basic" or "advanced").
+            max_results: Maximum number of results to return (Tavily returns at most 20).
+            country: Ignored (Tavily applies its country boost to web search only).
+            language: Language whose results are boosted.
+            search_depth: Search depth ("basic", "advanced", "fast", "ultra-fast").
             days: Number of days back to search.
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
@@ -181,6 +227,7 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             max_results=max_results,
             include_domains=include_domains,
             exclude_domains=exclude_domains,
+            language=language,
             **kwargs,
         )
 

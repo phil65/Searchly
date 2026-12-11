@@ -14,7 +14,31 @@ from searchly.http import HttpSessionMixin
 
 
 TimeRange = Literal["day", "week", "month", "year"]
-SearchService = Literal["google", "bing"]
+SearchService = Literal[
+    "google",
+    "bing",
+    "bingcn",
+    "duckduckgo",
+    "yahoo",
+    "yandex",
+    "youtube",
+    "x",
+    "reddit",
+    "github",
+    "arxiv",
+    "wechat",
+    "bilibili",
+    "imdb",
+    "wikipedia",
+    "grokipedia",
+    "baidu",
+    "360",
+    "quark",
+    "yuanbao",
+]
+
+# Search1API takes `max_results` from 1 to 50.
+MAX_RESULTS = 50
 
 
 class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
@@ -64,10 +88,10 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
+            max_results: Maximum number of results to return (Search1API returns at most 50).
             country: Ignored (Search1API does not support country filtering).
             language: Language code for results.
-            search_service: Search engine to use ("google" or "bing").
+            search_service: Search engine to use (e.g. "google", "bing", "duckduckgo").
             time_range: Time range filter ("day", "week", "month", "year").
             include_sites: List of sites to include in search.
             exclude_sites: List of sites to exclude from search.
@@ -79,7 +103,7 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
         payload: dict[str, Any] = {
             "query": query,
             "search_service": search_service,
-            "max_results": max_results,
+            "max_results": min(max_results, MAX_RESULTS),
             **kwargs,
         }
 

@@ -16,13 +16,16 @@ from searchly.http import HttpSessionMixin
 
 
 OutputType = Literal["sourcedAnswer", "searchResults", "structured"]
-SearchDepth = Literal["standard", "deep"]
+SearchDepth = Literal["flash", "fast", "standard", "deep"]
+
+# LinkUp takes `maxResults` from 1 to 20.
+MAX_RESULTS = 20
 
 
 class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
     """Async client for LinkUp API.
 
-    Note: LinkUp does not support country/language/max_results filtering.
+    Note: LinkUp does not support country/language filtering.
     These parameters are accepted for protocol compatibility but are ignored.
     """
 
@@ -64,17 +67,24 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
 
         Args:
             query: Search query string.
-            max_results: Ignored (LinkUp does not support result count).
+            max_results: Maximum number of results to return (LinkUp returns at most 20).
             country: Ignored (LinkUp does not support country filtering).
             language: Ignored (LinkUp does not support language filtering).
-            depth: Search depth - "standard" (faster) or "deep" (more thorough).
+            depth: Search depth, from "flash" (fastest) over "fast" and "standard" to "deep"
+                (most thorough).
             output_type: Type of output format.
             **kwargs: Additional LinkUp-specific options.
 
         Returns:
             Unified web search response.
         """
-        payload: dict[str, Any] = {"q": query, "depth": depth, "outputType": output_type, **kwargs}
+        payload: dict[str, Any] = {
+            "q": query,
+            "depth": depth,
+            "outputType": output_type,
+            "maxResults": min(max_results, MAX_RESULTS),
+            **kwargs,
+        }
         session = await self._session()
         data = await session.post_json(
             f"{self.base_url}/search",

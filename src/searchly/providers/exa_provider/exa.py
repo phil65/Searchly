@@ -16,11 +16,25 @@ if TYPE_CHECKING:
     from exa_py.api import Category, ContentsOptions
 
 
+# exa-py's `SearchType` values, plus "keyword" (accepted by earlier API versions).
+ExaSearchType = Literal[
+    "auto",
+    "keyword",
+    "neural",
+    "deep",
+    "deep-lite",
+    "deep-reasoning",
+    "fast",
+    "instant",
+    "lite",
+]
+
+
 class AsyncExaClient(WebSearchProvider):
     """Async client for Exa API.
 
-    Note: Exa does not support country/language filtering. These parameters
-    are accepted for protocol compatibility but are ignored.
+    Note: Exa localizes results by country (sent as `user_location`) but has no
+    language filter: `language` is accepted for protocol compatibility and ignored.
     """
 
     def __init__(self, *, api_key: str | None = None):
@@ -49,7 +63,7 @@ class AsyncExaClient(WebSearchProvider):
         max_results: int = 10,
         country: CountryCode | None = None,
         language: LanguageCode | None = None,
-        search_type: Literal["auto", "keyword", "neural", "deep"] = "auto",
+        search_type: ExaSearchType = "auto",
         max_characters: int | None = None,
         include_domains: list[str] | None = None,
         exclude_domains: list[str] | None = None,
@@ -64,9 +78,11 @@ class AsyncExaClient(WebSearchProvider):
         Args:
             query: Search query string.
             max_results: Maximum number of results to return.
-            country: Ignored (Exa does not support country filtering).
+            country: Country to localize results for (sent as Exa's `user_location`,
+                unless that is passed itself).
             language: Ignored (Exa does not support language filtering).
-            search_type: Type of search ("auto", "keyword", "neural", "deep").
+            search_type: Type of search (Exa recommends "auto", "lite" and "deep";
+                "keyword" is no longer in exa-py's list and may be rejected).
             max_characters: Max characters for text content.
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
@@ -87,6 +103,8 @@ class AsyncExaClient(WebSearchProvider):
         if summary:
             contents["summary"] = summary
 
+        if country is not None:
+            kwargs.setdefault("user_location", country)
         response = await self.client.search(
             query=query,
             contents=cast("ContentsOptions", contents),

@@ -21,7 +21,7 @@ SafeSearchSetting = Literal["moderate", "strict", "off"]
 class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
     """Async client for JigsawStack API.
 
-    Note: JigsawStack does not support country/language/max_results filtering.
+    Note: JigsawStack does not support country/language filtering.
     These parameters are accepted for protocol compatibility but are ignored.
     """
 
@@ -77,6 +77,7 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
             "ai_overview": ai_overview,
             "safe_search": safe_search,
             "spell_check": spell_check,
+            "max_results": max_results,
             **kwargs,
         }
 

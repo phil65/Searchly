@@ -19,6 +19,22 @@ from searchly.base import (
 MAX_WEB_COUNT = 20
 MAX_NEWS_COUNT = 50
 
+# ISO 639-1 codes Brave names differently (its `search_lang` values).
+_BRAVE_LANGUAGES = {"ja": "jp"}
+
+
+def _brave_language(language: LanguageCode | None, country: CountryCode | None) -> str | None:
+    """Brave's `search_lang` for an ISO 639-1 code (Chinese and Portuguese by country)."""
+    match language:
+        case "zh":
+            return "zh-hant" if country in {"TW", "HK"} else "zh-hans"
+        case "pt":
+            return "pt-br" if country == "BR" else "pt-pt"
+        case None:
+            return None
+        case _:
+            return _BRAVE_LANGUAGES.get(language, language)
+
 
 class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
     """Async client for Brave Search API."""
@@ -75,7 +91,7 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             q=query,
             count=min(max_results, MAX_WEB_COUNT),
             country=cast("brave.CountryCode | None", country),
-            search_lang=language,
+            search_lang=_brave_language(language, country),
             **kwargs,
         )
         response = await self.client.web(req, retries=self.retries, wait_time=self.wait_time)
@@ -117,7 +133,7 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             q=query,
             count=min(max_results, MAX_NEWS_COUNT),
             country=cast("brave.CountryCode | None", country),
-            search_lang=language,
+            search_lang=_brave_language(language, country),
             **kwargs,
         )
         response = await self.client.news(req, retries=self.retries, wait_time=self.wait_time)
