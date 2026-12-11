@@ -139,7 +139,7 @@ class ExaConfig(BaseSearchProviderConfig):
     """Exa provider configuration.
 
     Uses the Exa API for neural/semantic web search.
-    Supports domain filtering and date ranges but not country/language.
+    Supports domain filtering, date ranges and country (no language filter).
     """
 
     type: Literal["exa"] = Field("exa", init=False)
@@ -332,7 +332,7 @@ class TavilyConfig(BaseSearchProviderConfig):
     """Tavily provider configuration.
 
     Uses the Tavily API for web and news search.
-    Supports domain filtering and search depth options.
+    Supports domain filtering, search depth options and country/language boosts.
     """
 
     type: Literal["tavily"] = Field("tavily", init=False)
