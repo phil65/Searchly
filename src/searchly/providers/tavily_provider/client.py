@@ -1,5 +1,9 @@
 """Tavily API client implementing search protocols."""
 
+# httpx2 (~20 ms, the bulk of importing searchly's providers) is first needed by a
+# search; PEP 810 (Python 3.15+) defers it until then, earlier versions ignore this.
+__lazy_modules__ = ["httpx2"]
+
 from collections.abc import Sequence  # noqa: TC003
 import contextlib
 import os
