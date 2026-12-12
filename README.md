@@ -38,7 +38,7 @@ pip install "searchly[brave_search_python_client]"  # Brave
 pip install "searchly[all]"
 ```
 
-Requires Python 3.13+.
+Requires Python 3.14+.
 
 ## Quickstart
 
