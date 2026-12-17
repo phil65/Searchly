@@ -43,7 +43,6 @@ dependencies = [
   "pydantic>=2.14.4",
 
   # Only add below (Copier)
-  "httpx2>=2.18.1",
   "schemez>=2.8.0",
 ]
 

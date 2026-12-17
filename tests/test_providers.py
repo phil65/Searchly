@@ -80,6 +80,9 @@ NEWS_SEARCH_PROVIDERS = [
         ),
     ),
     pytest.param(
+        "kagi", marks=pytest.mark.skipif(not has_env("KAGI_API_KEY"), reason="KAGI_API_KEY not set")
+    ),
+    pytest.param(
         "serpapi",
         marks=pytest.mark.skipif(not has_env("SERPAPI_KEY"), reason="SERPAPI_KEY not set"),
     ),
@@ -90,9 +93,6 @@ NEWS_SEARCH_PROVIDERS = [
     pytest.param(
         "tavily",
         marks=pytest.mark.skipif(not has_env("TAVILY_API_KEY"), reason="TAVILY_API_KEY not set"),
-    ),
-    pytest.param(
-        "you", marks=pytest.mark.skipif(not has_env("YOU_API_KEY"), reason="YOU_API_KEY not set")
     ),
 ]
 
@@ -160,6 +160,10 @@ def get_news_provider(name: str):
             from searchly.providers.dataforseo_provider.dataforseo import AsyncDataForSEOClient
 
             return AsyncDataForSEOClient()
+        case "kagi":
+            from searchly.providers.kagi_provider.client import AsyncKagiClient
+
+            return AsyncKagiClient()
         case "serpapi":
             from searchly.providers.serpapi_provider.client import AsyncSerpAPIClient
 
@@ -172,10 +176,6 @@ def get_news_provider(name: str):
             from searchly.providers.tavily_provider.client import AsyncTavilyClient
 
             return AsyncTavilyClient()
-        case "you":
-            from searchly.providers.you_provider.you import AsyncYouClient
-
-            return AsyncYouClient()
         case _:
             msg = f"Unknown provider: {name}"
             raise ValueError(msg)

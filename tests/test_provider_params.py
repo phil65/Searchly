@@ -3,11 +3,9 @@
 The fakes follow the real SDK / REST signatures: they record what a provider sends.
 """
 
-import json
 from typing import Any
 
 import anyenv
-import httpx2
 import pytest
 
 
@@ -18,7 +16,7 @@ def posted(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     async def fake_post_json(self: Any, url: str, json_data: Any, **_: Any) -> dict[str, Any]:
         payloads.append(json_data)
-        return {"results": []}
+        return {"results": [], "data": {}}
 
     monkeypatch.setattr(anyenv.HttpSession, "post_json", fake_post_json)
     return payloads
@@ -91,38 +89,84 @@ async def test_exa_maps_country_to_user_location(monkeypatch: pytest.MonkeyPatch
     assert calls[2]["user_location"] == {"country": "FR"}
 
 
-def _tavily_client(requests: list[dict[str, Any]]) -> Any:
+async def test_tavily_request_body(posted: list[Any]):
+    """Tavily caps max_results at 20, maps country/language/dates, omits days and nulls."""
     from searchly.providers.tavily_provider.client import AsyncTavilyClient
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(json.loads(request.content))
-        return httpx2.Response(200, json={"results": []})
-
     client = AsyncTavilyClient(api_key="test")
-    client._client_creator = lambda: httpx2.AsyncClient(  # ty: ignore[invalid-assignment]
-        transport=httpx2.MockTransport(handler), base_url=client.base_url
+    await client.web_search("x", max_results=30, country="GB", language="de", time_range="week")
+    await client.news_search(
+        "x",
+        max_results=5,
+        country="GB",
+        language="de",
+        start_date="2026-12-01",
+        end_date="2026-12-10",
     )
-    return client
-
-
-async def test_tavily_request_body():
-    """Tavily caps max_results at 20, maps country (web only) and language, sends no nulls."""
-    requests: list[dict[str, Any]] = []
-    client = _tavily_client(requests)
-    await client.web_search("x", max_results=30, country="GB", language="de")
-    await client.news_search("x", max_results=5, country="GB", language="de")
     await client.web_search("x", country="HK")  # not in Tavily's country list
-    web, news, hk = requests
+    web, news, hk = posted
     assert web["max_results"] == 20  # noqa: PLR2004
     assert web["country"] == "united kingdom"
     assert web["language"] == "de"
+    assert web["time_range"] == "week"
+    assert "days" not in web
     assert news["topic"] == "news"
     assert news["max_results"] == 5  # noqa: PLR2004
     assert "country" not in news
     assert news["language"] == "de"
+    assert news["start_date"] == "2026-12-01"
+    assert news["end_date"] == "2026-12-10"
+    assert "days" not in news
     assert "country" not in hk
     assert None not in web.values()
     assert None not in hk.values()
+
+
+async def test_kagi_v1_request_body(posted: list[Any]):
+    """Kagi v1 posts JSON with workflow, capped limit, and filters.region."""
+    from searchly.providers.kagi_provider.client import AsyncKagiClient
+
+    client = AsyncKagiClient(api_key="test")
+    await client.web_search("x", max_results=2000, country="DE")
+    await client.news_search("x", max_results=5, country="US", filters={"safe_search": False})
+    await client.web_search("x", country="DE", filters={"region": "FR"})
+    web, news, override = posted
+    assert web == {
+        "query": "x",
+        "workflow": "search",
+        "limit": 1024,
+        "filters": {"region": "DE"},
+    }
+    assert news == {
+        "query": "x",
+        "workflow": "news",
+        "limit": 5,
+        "filters": {"safe_search": False, "region": "US"},
+    }
+    assert override["filters"] == {"region": "FR"}
+
+
+@pytest.mark.parametrize(
+    ("language", "country", "expected"),
+    [
+        ("zh", None, "ZH-HANS"),
+        ("zh", "TW", "ZH-HANT"),
+        ("zh", "HK", "ZH-HANT"),
+        ("pt", None, "PT-PT"),
+        ("pt", "BR", "PT-BR"),
+        ("de", "DE", "DE"),
+    ],
+)
+async def test_you_v1_request_body_and_language(
+    posted: list[Any], language: str, country: str | None, expected: str
+):
+    """You.com v1 posts JSON, caps count at 100, and maps BCP 47 language codes."""
+    from searchly.providers.you_provider.you import AsyncYouClient
+
+    client = AsyncYouClient(api_key="test")
+    await client.web_search("x", max_results=150, language=language, country=country)  # ty: ignore[invalid-argument-type]
+    assert posted[0]["count"] == 100  # noqa: PLR2004
+    assert posted[0]["language"] == expected
 
 
 async def test_linkup_sends_max_results(posted: list[Any]):

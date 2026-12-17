@@ -6,6 +6,9 @@ from typing import Any, Literal
 from searchly.base import (
     CountryCode,
     LanguageCode,
+    NewsSearchProvider,
+    NewsSearchResponse,
+    NewsSearchResult,
     WebSearchProvider,
     WebSearchResponse,
     WebSearchResult,
@@ -16,9 +19,12 @@ from searchly.http import HttpSessionMixin
 SummaryType = Literal["summary", "takeaway"]
 SummaryEngine = Literal["cecil", "agnes", "muriel"]
 
+# Kagi Search API v1 accepts limit in 1..1024.
+MAX_RESULTS = 1024
 
-class AsyncKagiClient(HttpSessionMixin, WebSearchProvider):
-    """Async client for Kagi API.
+
+class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
+    """Async client for Kagi Search API (v1) and Universal Summarizer (v0).
 
     Note: Kagi Search API requires API billing to be set up at
     https://kagi.com/settings/billing_api
@@ -28,21 +34,52 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider):
         self,
         *,
         api_key: str | None = None,
-        base_url: str = "https://kagi.com/api/v0",
+        base_url: str = "https://kagi.com/api/v1",
+        summarizer_base_url: str = "https://kagi.com/api/v0",
     ):
         """Initialize Kagi client.
 
         Args:
             api_key: Kagi API key. Defaults to KAGI_API_KEY env var.
-            base_url: Base URL for the API.
+            base_url: Base URL for the Search API (v1).
+            summarizer_base_url: Base URL for the legacy Universal Summarizer API (v0).
         """
         self.api_key = api_key or os.getenv("KAGI_API_KEY")
         if not self.api_key:
             msg = "No API key provided. Set KAGI_API_KEY env var or pass api_key"
             raise ValueError(msg)
 
-        self.base_url = base_url
-        self.headers = {"Authorization": f"Bot {self.api_key}"}
+        self.base_url = base_url.rstrip("/")
+        self.summarizer_base_url = summarizer_base_url.rstrip("/")
+        self.headers = {"Authorization": f"Bearer {self.api_key}"}
+        self._summarizer_headers = {"Authorization": f"Bot {self.api_key}"}
+
+    async def _search(
+        self,
+        query: str,
+        *,
+        workflow: Literal["search", "news"],
+        max_results: int,
+        country: CountryCode | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "query": query,
+            "workflow": workflow,
+            "limit": min(max_results, MAX_RESULTS),
+            **kwargs,
+        }
+        if country:
+            existing_filters = payload.get("filters")
+            merged_filters = dict(existing_filters) if isinstance(existing_filters, dict) else {}
+            merged_filters.setdefault("region", country)
+            payload["filters"] = merged_filters
+
+        url = f"{self.base_url}/search"
+        session = await self._session()
+        return await session.post_json(
+            url, json_data=payload, headers=self.headers, return_type=dict
+        )
 
     async def web_search(
         self,
@@ -53,42 +90,92 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider):
         language: LanguageCode | None = None,
         **kwargs: Any,
     ) -> WebSearchResponse:
-        """Execute a web search query.
+        """Execute a web search query via Kagi Search API v1.
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
-            country: Country code (not used - Kagi inherits account settings).
-            language: Language code (not used - Kagi inherits account settings).
-            **kwargs: Additional Kagi-specific options.
+            max_results: Maximum number of results to return (capped at 1024).
+            country: Country code for regional filtering (sent as ``filters.region``).
+            language: Ignored (Kagi Search API v1 has no language parameter).
+            **kwargs: Additional Kagi v1 options (e.g. ``filters``, ``lens``,
+                ``lens_id``, ``page``, ``timeout``, ``extract``, ``personalizations``).
 
         Returns:
             Unified web search response.
-
-        Note:
-            Kagi Search API inherits personalization settings from your account,
-            including blocked/promoted sites and regional preferences.
         """
-        # country/language not documented in Kagi API - settings inherited from account
-        _ = country, language
+        _ = language
+        response = await self._search(
+            query,
+            workflow="search",
+            max_results=max_results,
+            country=country,
+            **kwargs,
+        )
 
-        params: dict[str, Any] = {"q": query, "limit": max_results, **kwargs}
-
-        url = f"{self.base_url}/search"
-        session = await self._session()
-        data = await session.get_json(url, params=params, headers=self.headers, return_type=dict)
-
-        # Filter to search results (t=0), excluding related searches (t=1)
+        data = response.get("data")
+        items = data.get("search", []) if isinstance(data, dict) else []
         results = [
             WebSearchResult(
                 title=item.get("title") or "",
                 url=item.get("url") or "",
                 snippet=item.get("snippet") or "",
             )
-            for item in data.get("data", [])
-            if item.get("t") == 0 and item.get("url")
+            for item in items
+            if isinstance(item, dict) and item.get("url")
         ]
         return WebSearchResponse(results=results[:max_results])
+
+    async def news_search(
+        self,
+        query: str,
+        *,
+        max_results: int = 10,
+        country: CountryCode | None = None,
+        language: LanguageCode | None = None,
+        **kwargs: Any,
+    ) -> NewsSearchResponse:
+        """Execute a news search query via Kagi Search API v1 (``workflow="news"``).
+
+        Args:
+            query: Search query string.
+            max_results: Maximum number of results to return (capped at 1024).
+            country: Country code for regional filtering (sent as ``filters.region``).
+            language: Ignored (Kagi Search API v1 has no language parameter).
+            **kwargs: Additional Kagi v1 options.
+
+        Returns:
+            Unified news search response.
+        """
+        _ = language
+        response = await self._search(
+            query,
+            workflow="news",
+            max_results=max_results,
+            country=country,
+            **kwargs,
+        )
+
+        data = response.get("data")
+        items = data.get("news", []) if isinstance(data, dict) else []
+        results: list[NewsSearchResult] = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("url"):
+                continue
+            props = item.get("props")
+            source = None
+            if isinstance(props, dict):
+                raw_source = props.get("source") or props.get("group_id")
+                source = str(raw_source) if raw_source else None
+            results.append(
+                NewsSearchResult(
+                    title=item.get("title") or "",
+                    url=item.get("url") or "",
+                    snippet=item.get("snippet") or "",
+                    source=source,
+                    published=item.get("time"),
+                )
+            )
+        return NewsSearchResponse(results=results[:max_results])
 
     async def summarize(
         self,
@@ -100,7 +187,7 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider):
         target_language: str | None = None,
         cache: bool = True,
     ) -> str:
-        """Get an AI-generated summary using the Kagi Universal Summarizer.
+        """Get an AI-generated summary using the Kagi Universal Summarizer (v0).
 
         Args:
             url: URL to summarize. Exclusive with text.
@@ -136,10 +223,13 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider):
         if target_language:
             params["target_language"] = target_language
 
-        endpoint = f"{self.base_url}/summarize"
+        endpoint = f"{self.summarizer_base_url}/summarize"
         session = await self._session()
         data = await session.get_json(
-            endpoint, params=params, headers=self.headers, return_type=dict
+            endpoint,
+            params=params,
+            headers=self._summarizer_headers,
+            return_type=dict,
         )
         return data.get("data", {}).get("output", "")
 
@@ -153,6 +243,10 @@ async def example() -> None:
     print(f"Web results: {len(web_results.results)}")
     for result in web_results.results:
         print(f"  - {result.title}: {result.url}")
+
+    # News search
+    news_results = await client.news_search("Python programming", max_results=5)
+    print(f"News results: {len(news_results.results)}")
 
     # Summarization
     summary = await client.summarize(

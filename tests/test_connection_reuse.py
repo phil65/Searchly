@@ -15,6 +15,7 @@ from searchly.providers.linkup_provider.client import AsyncLinkUpClient
 from searchly.providers.search1_provider.client import AsyncSearch1API
 from searchly.providers.serpapi_provider.client import AsyncSerpAPIClient
 from searchly.providers.serper_provider.client import AsyncSerperClient
+from searchly.providers.tavily_provider.client import AsyncTavilyClient
 from searchly.providers.you_provider.you import AsyncYouClient
 
 
@@ -79,11 +80,12 @@ def _providers(url: str) -> list[Any]:
         AsyncSearch1API(api_key="k", base_url=url),
         serpapi,
         AsyncSerperClient(api_key="k", base_url=url),
+        AsyncTavilyClient(api_key="k", base_url=url),
         AsyncYouClient(api_key="k", base_url=url),
     ]
 
 
-@pytest.mark.parametrize("index", range(8))
+@pytest.mark.parametrize("index", range(9))
 async def test_searches_share_one_connection(server: Server, index: int):
     url = f"http://127.0.0.1:{server.server_address[1]}"
     provider = _providers(url)[index]

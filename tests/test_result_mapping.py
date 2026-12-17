@@ -3,7 +3,6 @@
 from typing import Any
 
 import anyenv
-import httpx2
 import pytest
 
 from searchly import (
@@ -12,10 +11,15 @@ from searchly import (
     AsyncSerperClient,
     AsyncTavilyClient,
     AsyncYouClient,
+    NewsSearchProvider,
     NewsSearchResult,
     WebSearchResult,
 )
-from searchly.exceptions import InvalidAPIKeyError, UsageLimitExceededError
+from searchly.exceptions import (
+    BadRequestError,
+    InvalidAPIKeyError,
+    UsageLimitExceededError,
+)
 
 
 class FakeHttp:
@@ -35,6 +39,17 @@ class FakeHttp:
 
         monkeypatch.setattr(anyenv.HttpSession, "get_json", get_json)
         monkeypatch.setattr(anyenv.HttpSession, "post_json", post_json)
+
+
+class FakeErrorResponse:
+    """Minimal stand-in for `anyenv.HttpResponse` inside `anyenv.ResponseError`."""
+
+    def __init__(self, status_code: int, body: dict[str, Any]) -> None:
+        self.status_code = status_code
+        self._body = body
+
+    def json(self) -> dict[str, Any]:
+        return self._body
 
 
 async def test_serper_web_and_news(monkeypatch: pytest.MonkeyPatch):
@@ -75,73 +90,113 @@ async def test_serpapi_web_and_news(monkeypatch: pytest.MonkeyPatch):
     http = FakeHttp(
         monkeypatch,
         {
-            "organic_results": [{"title": "T", "link": "https://a.example", "snippet": "S"}],
+            "organic_results": [{"title": "T", "link": "https://a.example", "snippet": "S"}] * 3,
             "news_results": [
                 {"title": "N", "link": "https://n.example", "source": "Src", "date": "today"}
             ],
         },
     )
     client = AsyncSerpAPIClient(api_key="k")
-    web = await client.web_search("q", country="GB", language="en")
-    assert web.results == [WebSearchResult(title="T", url="https://a.example", snippet="S")]
+    web = await client.web_search("q", max_results=2, country="GB", language="en")
+    assert web.results == [WebSearchResult(title="T", url="https://a.example", snippet="S")] * 2
     params = http.calls[0]["params"]
     assert (params["gl"], params["hl"], params["safe"]) == ("gb", "en", "active")
+    assert "num" not in params
     news = await client.news_search("q", time_period="d", safe=False)
     assert news.results[0].source == "Src"
     assert news.results[0].snippet == ""
     params = http.calls[1]["params"]
     assert (params["tbm"], params["tbs"]) == ("nws", "qdr:d")
     assert "safe" not in params
+    assert "num" not in params
 
 
-async def test_you_web_and_news(monkeypatch: pytest.MonkeyPatch):
+async def test_you_v1_web_search(monkeypatch: pytest.MonkeyPatch):
     http = FakeHttp(
         monkeypatch,
         {
-            "hits": [{"title": "T", "url": "https://a.example", "description": "D"}],
-            "news": {
-                "results": [
+            "results": {
+                "web": [
+                    {"title": "T", "url": "https://a.example", "description": "D"},
                     {
-                        "title": "N",
-                        "url": "https://n.example",
-                        "description": "ND",
-                        "source_name": "Src",
-                        "page_age": "2026-12-01",
-                    }
+                        "title": "H",
+                        "url": "https://h.example",
+                        "description": "",
+                        "contents": {"highlights": ["p1", "p2"]},
+                    },
+                    {
+                        "title": "S",
+                        "url": "https://s.example",
+                        "snippets": ["s1", "s2"],
+                    },
                 ]
-            },
+            }
         },
     )
     client = AsyncYouClient(api_key="k")
+    assert not isinstance(client, NewsSearchProvider)
     web = await client.web_search("q", country="US", language="en", freshness="week")
-    assert web.results == [WebSearchResult(title="T", url="https://a.example", snippet="D")]
-    params = http.calls[0]["params"]
-    assert (params["country"], params["language"], params["freshness"]) == ("US", "EN", "week")
-    news = await client.news_search("q", max_results=3)
-    assert news.results[0].published == "2026-12-01"
-    assert http.calls[1]["params"] == {"q": "q", "count": 3}
+    assert web.results == [
+        WebSearchResult(title="T", url="https://a.example", snippet="D"),
+        WebSearchResult(title="H", url="https://h.example", snippet="p1 p2"),
+        WebSearchResult(title="S", url="https://s.example", snippet="s1 s2"),
+    ]
+    assert http.calls[0]["url"] == "https://ydc-index.io/v1/search"
+    assert http.calls[0]["headers"] == {"X-API-Key": "k"}
+    body = http.calls[0]["json"]
+    assert (body["country"], body["language"], body["freshness"]) == ("US", "EN", "week")
 
 
-async def test_kagi_skips_related_searches(monkeypatch: pytest.MonkeyPatch):
-    FakeHttp(
+async def test_kagi_v1_web_and_news(monkeypatch: pytest.MonkeyPatch):
+    http = FakeHttp(
         monkeypatch,
         {
-            "data": [
-                {"t": 0, "title": "T", "url": "https://a.example", "snippet": None},
-                {"t": 1, "list": ["related query"]},
-                {"t": 0, "title": "No URL"},
-            ]
+            "data": {
+                "search": [
+                    {"title": "T", "url": "https://a.example", "snippet": None},
+                    {"title": "No URL"},
+                ],
+                "news": [
+                    {
+                        "title": "N",
+                        "url": "https://n.example",
+                        "snippet": "NS",
+                        "time": "2026-12-01T10:00:00Z",
+                        "props": {"group_id": "example.com"},
+                    }
+                ],
+                "related_search": [{"title": "related query"}],
+            }
         },
     )
     client = AsyncKagiClient(api_key="k")
-    response = await client.web_search("q")
-    assert response.results == [WebSearchResult(title="T", url="https://a.example", snippet="")]
+    assert isinstance(client, NewsSearchProvider)
+    web = await client.web_search("q", country="DE")
+    assert web.results == [WebSearchResult(title="T", url="https://a.example", snippet="")]
+    assert http.calls[0]["url"] == "https://kagi.com/api/v1/search"
+    assert http.calls[0]["headers"] == {"Authorization": "Bearer k"}
+    assert http.calls[0]["json"]["workflow"] == "search"
+    assert http.calls[0]["json"]["filters"] == {"region": "DE"}
+
+    news = await client.news_search("q")
+    assert news.results == [
+        NewsSearchResult(
+            title="N",
+            url="https://n.example",
+            snippet="NS",
+            source="example.com",
+            published="2026-12-01T10:00:00Z",
+        )
+    ]
+    assert http.calls[1]["json"]["workflow"] == "news"
 
 
-async def test_kagi_summarize(monkeypatch: pytest.MonkeyPatch):
+async def test_kagi_summarize_uses_v0_bot_auth(monkeypatch: pytest.MonkeyPatch):
     http = FakeHttp(monkeypatch, {"data": {"output": "Summary."}})
     client = AsyncKagiClient(api_key="k")
     assert await client.summarize(url="https://a.example", target_language="DE") == "Summary."
+    assert http.calls[0]["url"] == "https://kagi.com/api/v0/summarize"
+    assert http.calls[0]["headers"] == {"Authorization": "Bot k"}
     params = http.calls[0]["params"]
     assert params["url"] == "https://a.example"
     assert params["target_language"] == "DE"
@@ -153,30 +208,45 @@ async def test_kagi_summarize(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize(
-    ("status", "error"),
-    [(429, UsageLimitExceededError), (401, InvalidAPIKeyError), (500, httpx2.HTTPStatusError)],
+    ("status", "body", "error", "match"),
+    [
+        (400, {"detail": {"error": "bad topic"}}, BadRequestError, "bad topic"),
+        (403, {"detail": {"error": "forbidden"}}, BadRequestError, "forbidden"),
+        (422, {"detail": [{"msg": "invalid query"}]}, BadRequestError, "invalid query"),
+        (401, {"detail": {"error": "invalid key"}}, InvalidAPIKeyError, "invalid"),
+        (429, {"detail": {"error": "rate limit"}}, UsageLimitExceededError, "rate limit"),
+        (432, {"detail": {"error": "plan limit"}}, UsageLimitExceededError, "plan limit"),
+        (433, {"detail": {"error": "paygo limit"}}, UsageLimitExceededError, "paygo limit"),
+        (500, {"detail": {"error": "server error"}}, anyenv.ResponseError, "HTTP 500"),
+    ],
 )
-async def test_tavily_errors(status: int, error: type[Exception]):
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(status, json={"detail": {"error": "limit"}})
+async def test_tavily_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    body: dict[str, Any],
+    error: type[Exception],
+    match: str,
+):
+    async def fail_post_json(*_: Any, **__: Any) -> dict[str, Any]:
+        resp = FakeErrorResponse(status, body)
+        raise anyenv.ResponseError(f"HTTP {status}", resp)  # ty: ignore[invalid-argument-type]
 
+    monkeypatch.setattr(anyenv.HttpSession, "post_json", fail_post_json)
     client = AsyncTavilyClient(api_key="k")
-    client._client_creator = lambda: httpx2.AsyncClient(  # ty: ignore[invalid-assignment]
-        transport=httpx2.MockTransport(handler), base_url=client.base_url
-    )
-    with pytest.raises(error):
+    with pytest.raises(error, match=match):
         await client.web_search("q")
 
 
-async def test_tavily_news_results():
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        item = {"title": "N", "url": "https://n.example", "content": "C"}
-        return httpx2.Response(200, json={"results": [{**item, "published_date": "d"}]})
-
-    client = AsyncTavilyClient(api_key="k")
-    client._client_creator = lambda: httpx2.AsyncClient(  # ty: ignore[invalid-assignment]
-        transport=httpx2.MockTransport(handler), base_url=client.base_url
+async def test_tavily_news_results(monkeypatch: pytest.MonkeyPatch):
+    FakeHttp(
+        monkeypatch,
+        {
+            "results": [
+                {"title": "N", "url": "https://n.example", "content": "C", "published_date": "d"}
+            ]
+        },
     )
+    client = AsyncTavilyClient(api_key="k")
     news = await client.news_search("q")
     assert news.results == [
         NewsSearchResult(title="N", url="https://n.example", snippet="C", published="d")

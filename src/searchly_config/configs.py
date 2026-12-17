@@ -36,7 +36,7 @@ WebSearchProviderName = Literal[
     "you",
 ]
 
-NewsSearchProviderName = Literal["brave", "dataforseo", "serpapi", "serper", "tavily", "you"]
+NewsSearchProviderName = Literal["brave", "dataforseo", "kagi", "serpapi", "serper", "tavily"]
 
 
 class BaseSearchProviderConfig(Schema):
@@ -191,8 +191,8 @@ class JigsawStackConfig(BaseSearchProviderConfig):
 class KagiConfig(BaseSearchProviderConfig):
     """Kagi provider configuration.
 
-    Uses the Kagi API for web search.
-    Also supports summarization via the Universal Summarizer.
+    Uses the Kagi Search API (v1) for web and news search (with country filtering).
+    Also supports summarization via the legacy Universal Summarizer (v0).
     """
 
     type: Literal["kagi"] = Field("kagi", init=False)
@@ -201,8 +201,8 @@ class KagiConfig(BaseSearchProviderConfig):
     api_key: SecretStr | None = Field(default=None, title="API Key")
     """Kagi API key. Defaults to KAGI_API_KEY env var."""
 
-    base_url: str = Field(default="https://kagi.com/api/v0", title="Base URL")
-    """Base URL for the API."""
+    base_url: str = Field(default="https://kagi.com/api/v1", title="Base URL")
+    """Base URL for the Search API (v1)."""
 
     def is_configured(self) -> bool:
         """Check if Kagi credentials are configured."""
@@ -356,7 +356,7 @@ class TavilyConfig(BaseSearchProviderConfig):
 class YouConfig(BaseSearchProviderConfig):
     """You.com provider configuration.
 
-    Uses the You.com API for web and news search.
+    Uses the You.com Web Search API (v1).
     Supports country, language, and freshness filtering.
     """
 
@@ -366,7 +366,7 @@ class YouConfig(BaseSearchProviderConfig):
     api_key: SecretStr | None = Field(default=None, title="API Key")
     """You.com API key. Defaults to YOU_API_KEY env var."""
 
-    base_url: str = Field(default="https://api.ydc-index.io", title="Base URL")
+    base_url: str = Field(default="https://ydc-index.io/v1", title="Base URL")
     """Base URL for the API."""
 
     def is_configured(self) -> bool:
@@ -399,7 +399,7 @@ WebSearchProviderConfig = Annotated[
 
 # Union type for news search provider configurations (subset that supports news)
 NewsSearchProviderConfig = Annotated[
-    BraveSearchConfig | DataForSEOConfig | SerpAPIConfig | SerperConfig | TavilyConfig | YouConfig,
+    BraveSearchConfig | DataForSEOConfig | KagiConfig | SerpAPIConfig | SerperConfig | TavilyConfig,
     Field(discriminator="type"),
 ]
 

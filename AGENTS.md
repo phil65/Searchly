@@ -19,15 +19,14 @@ configs that build clients lazily).
   - `CountryCode` / `LanguageCode` Literals plus `DATAFORSEO_COUNTRY_MAP`.
 - `src/searchly/providers/<name>_provider/`: one client per API. Each class subclasses the
   protocol(s) it implements, reads its API key from a constructor arg or an env var, and maps
-  the API's response onto the unified models. Most talk HTTP via `anyenv` (`anyenv.post_json`
-  etc.); Tavily uses `httpx2` directly; Brave and Exa wrap third-party SDKs (optional extras).
+  the API's response onto the unified models. HTTP-based clients inherit `HttpSessionMixin`
+  (via `anyenv.HttpSession`); Brave and Exa wrap third-party SDKs (optional extras).
   Every client module ends with an `example()` coroutine runnable via `python -m`.
   - Web + news: `brave_provider/client.py`, `dataforseo_provider/dataforseo.py`,
-    `serpapi_provider/client.py`, `serper_provider/client.py`, `tavily_provider/client.py`,
-    `you_provider/you.py`.
+    `kagi_provider/client.py` (also `summarize()` via v0), `serpapi_provider/client.py`,
+    `serper_provider/client.py`, `tavily_provider/client.py`.
   - Web only: `exa_provider/exa.py`, `jigsawstack_provider/jigsawstack.py`,
-    `kagi_provider/client.py` (also `summarize()`), `linkup_provider/client.py`,
-    `search1_provider/client.py`.
+    `linkup_provider/client.py`, `search1_provider/client.py`, `you_provider/you.py`.
 - `src/searchly_config/configs.py`: one `*Config` per provider (subclass of
   `BaseSearchProviderConfig`, discriminated by a `type` literal). `is_configured()` checks
   field or env var; `get_provider()` imports and instantiates the client lazily. Exposes the
@@ -90,13 +89,13 @@ Per-provider REST APIs. None is pinned to an API version beyond the path prefix 
 | DataForSEO SERP API (Google organic / news live advanced) | https://docs.dataforseo.com/v3/serp/google/organic/live/advanced/ | API v3 (`https://api.dataforseo.com/v3`) | `src/searchly/providers/dataforseo_provider/` | same URL |
 | Exa search (via `exa-py>=2.30.0`) | https://docs.exa.ai/reference/search | unpinned (tracks latest SDK; checked 2026-12 against exa-py 2.30) | `src/searchly/providers/exa_provider/` | same URL, `exa-py` releases on PyPI |
 | JigsawStack AI web search | https://jigsawstack.com/docs/api-reference/web/ai-search | API v1 (`https://api.jigsawstack.com/v1`) | `src/searchly/providers/jigsawstack_provider/` | same URL |
-| Kagi Search + Summarizer API | https://help.kagi.com/kagi/api/search.html | API v0 (`https://kagi.com/api/v0`; Kagi calls it legacy since v1 exists, not migrated yet) | `src/searchly/providers/kagi_provider/` | same URL, https://help.kagi.com/kagi/api/summarizer.html |
+| Kagi Search + Summarizer API | https://help.kagi.com/kagi/api/search.html | Search API v1 (`POST https://kagi.com/api/v1/search`, Bearer auth; checked 2026-12); Summarizer still on legacy v0 (`https://kagi.com/api/v0/summarize`, Bot auth) | `src/searchly/providers/kagi_provider/` | same URL, https://kagi.com/api/docs, https://help.kagi.com/kagi/api/summarizer.html |
 | Linkup search | https://docs.linkup.so/pages/documentation/api-reference/endpoint/post-search | API v1 (`https://api.linkup.so/v1`; checked 2026-12) | `src/searchly/providers/linkup_provider/` | same URL |
 | Search1API | https://s1.dev/docs/basic/search | unpinned (tracks latest; checked 2026-12 against `https://api.search1api.com/openapi.json`) | `src/searchly/providers/search1_provider/` | same URL |
-| SerpApi Google Search | https://serpapi.com/search-api | unpinned (tracks latest) | `src/searchly/providers/serpapi_provider/` | same URL |
+| SerpApi Google Search | https://serpapi.com/search-api | unpinned (tracks latest; checked 2026-12; `num` omitted since Google dropped it) | `src/searchly/providers/serpapi_provider/` | same URL |
 | Serper (Google search / news) | https://serper.dev | unpinned (tracks latest; no public reference beyond the playground) | `src/searchly/providers/serper_provider/` | same URL |
 | Tavily search | https://docs.tavily.com/documentation/api-reference/endpoint/search | unpinned (tracks latest; checked 2026-12) | `src/searchly/providers/tavily_provider/` | same URL |
-| You.com search / news | https://you.com/docs/api-reference/search/v1-search | legacy endpoints (`https://api.ydc-index.io/search`, `/news`); not migrated to `POST https://ydc-index.io/v1/search` yet | `src/searchly/providers/you_provider/` | same URL |
+| You.com search | https://you.com/docs/api-reference/search/v1-search | API v1 (`POST https://ydc-index.io/v1/search`; checked 2026-12; web search only) | `src/searchly/providers/you_provider/` | same URL |
 
 ## Pitfalls
 

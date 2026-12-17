@@ -78,7 +78,7 @@ if config.is_configured():  # api_key field or TAVILY_API_KEY env var
 ```
 
 The anyenv-based clients (DataForSEO, JigsawStack, Kagi, LinkUp, Search1API, SerpAPI,
-Serper, You.com) keep one HTTP connection per instance (per event loop); close it with
+Serper, Tavily, You.com) keep one HTTP connection per instance (per event loop); close it with
 `await provider.aclose()` or use the provider as `async with provider: ...`.
 
 ## Providers
@@ -89,13 +89,13 @@ Serper, You.com) keep one HTTP connection per instance (per event loop); close i
 | DataForSEO | `AsyncDataForSEOClient` | yes | yes | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` |
 | Exa | `AsyncExaClient` | yes | | `EXA_API_KEY` |
 | JigsawStack | `AsyncJigsawStackClient` | yes | | `JIGSAWSTACK_API_KEY` |
-| Kagi | `AsyncKagiClient` | yes | | `KAGI_API_KEY` |
+| Kagi | `AsyncKagiClient` | yes | yes | `KAGI_API_KEY` |
 | LinkUp | `AsyncLinkUpClient` | yes | | `LINKUP_API_KEY` |
 | Search1API | `AsyncSearch1API` | yes | | `SEARCH1API_KEY` |
 | SerpAPI | `AsyncSerpAPIClient` | yes | yes | `SERPAPI_KEY` |
 | Serper | `AsyncSerperClient` | yes | yes | `SERPER_API_KEY` |
 | Tavily | `AsyncTavilyClient` | yes | yes | `TAVILY_API_KEY` |
-| You.com | `AsyncYouClient` | yes | yes | `YOU_API_KEY` |
+| You.com | `AsyncYouClient` | yes | | `YOU_API_KEY` |
 
 ## Features
 

@@ -1,16 +1,11 @@
 """Tavily API client implementing search protocols."""
 
-# httpx2 (~20 ms, the bulk of importing searchly's providers) is first needed by a
-# search; PEP 810 (Python 3.15+) defers it until then, earlier versions ignore this.
-__lazy_modules__ = ["httpx2"]
-
 from collections.abc import Sequence  # noqa: TC003
 import contextlib
 import os
 from typing import Any, Literal
 
 import anyenv
-import httpx2
 
 from searchly.base import (
     CountryCode,
@@ -22,10 +17,17 @@ from searchly.base import (
     WebSearchResponse,
     WebSearchResult,
 )
-from searchly.exceptions import InvalidAPIKeyError, MissingAPIKeyError, UsageLimitExceededError
+from searchly.exceptions import (
+    BadRequestError,
+    InvalidAPIKeyError,
+    MissingAPIKeyError,
+    UsageLimitExceededError,
+)
+from searchly.http import HttpSessionMixin
 
 
 SearchDepth = Literal["basic", "advanced", "fast", "ultra-fast"]
+TimeRange = Literal["day", "week", "month", "year", "d", "w", "m", "y"]
 
 # Tavily rejects `max_results` above 20.
 MAX_RESULTS = 20
@@ -71,18 +73,47 @@ TAVILY_COUNTRIES: dict[str, str] = {
 }
 
 
-class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
+def _extract_error_detail(exc: anyenv.ResponseError) -> str | None:
+    """Extract Tavily's error detail message from an HTTP error response."""
+    if exc.response is None:
+        return None
+    with contextlib.suppress(Exception):
+        body = exc.response.json()
+        if not isinstance(body, dict):
+            return None
+        detail = body.get("detail")
+        if isinstance(detail, dict) and isinstance(detail.get("error"), str):
+            return detail["error"]
+        if isinstance(detail, list) and detail:
+            return "; ".join(
+                str(item.get("msg", item)) if isinstance(item, dict) else str(item)
+                for item in detail
+            )
+        if isinstance(detail, str):
+            return detail
+    return None
+
+
+class AsyncTavilyClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
     """Async client for Tavily API.
 
     Note: Tavily boosts (doesn't filter) results by country (web search only) and
     language. News search is implemented via the topic="news" parameter.
     """
 
-    def __init__(self, *, api_key: str | None = None):
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        base_url: str = "https://api.tavily.com",
+        timeout: float = 180,
+    ):
         """Initialize Tavily client.
 
         Args:
             api_key: Tavily API key. Defaults to TAVILY_API_KEY env var.
+            base_url: Base URL for the API.
+            timeout: Request timeout in seconds.
         """
         api_key = api_key or os.getenv("TAVILY_API_KEY")
         if not api_key:
@@ -90,13 +121,8 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
 
         self.api_key = api_key
         self.headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
-        self.base_url = "https://api.tavily.com"
-        self.timeout = 180
-
-    def _client_creator(self) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(
-            headers=self.headers, base_url=self.base_url, timeout=self.timeout
-        )
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
 
     async def _search(
         self,
@@ -104,7 +130,9 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
         *,
         search_depth: SearchDepth = "basic",
         topic: str = "general",
-        days: int = 3,
+        time_range: TimeRange | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
         max_results: int = 10,
         include_domains: Sequence[str] | None = None,
         exclude_domains: Sequence[str] | None = None,
@@ -115,7 +143,9 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             "query": query,
             "search_depth": search_depth,
             "topic": topic,
-            "days": days,
+            "time_range": time_range,
+            "start_date": start_date,
+            "end_date": end_date,
             "max_results": min(max_results, MAX_RESULTS),
             "include_domains": include_domains,
             "exclude_domains": exclude_domains,
@@ -127,20 +157,25 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
         # Like Tavily's SDK: unset options are left out, not sent as null.
         data = {key: value for key, value in data.items() if value is not None}
 
-        async with self._client_creator() as client:
-            response = await client.post("/search", content=anyenv.dump_json(data))
-
-        if response.status_code == 200:  # noqa: PLR2004
-            return response.json()
-        if response.status_code == 429:  # noqa: PLR2004
-            detail = "Too many requests."
-            with contextlib.suppress(Exception):
-                detail = response.json()["detail"]["error"]
-            raise UsageLimitExceededError(detail)
-        if response.status_code == 401:  # noqa: PLR2004
-            raise InvalidAPIKeyError
-        response.raise_for_status()
-        return response.json()
+        session = await self._session()
+        try:
+            return await session.post_json(
+                f"{self.base_url}/search",
+                json_data=data,
+                headers=self.headers,
+                timeout=self.timeout,
+                return_type=dict,
+            )
+        except anyenv.ResponseError as exc:
+            detail = _extract_error_detail(exc)
+            status = exc.status_code
+            if status == 401:  # noqa: PLR2004
+                raise InvalidAPIKeyError from exc
+            if status in {429, 432, 433}:
+                raise UsageLimitExceededError(detail or "Usage limit exceeded.") from exc
+            if status in {400, 403, 422}:
+                raise BadRequestError(detail or str(exc)) from exc
+            raise
 
     async def web_search(
         self,
@@ -150,7 +185,9 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
         country: CountryCode | None = None,
         language: LanguageCode | None = None,
         search_depth: SearchDepth = "basic",
-        days: int = 3,
+        time_range: TimeRange | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
         include_domains: Sequence[str] | None = None,
         exclude_domains: Sequence[str] | None = None,
         **kwargs: Any,
@@ -163,7 +200,10 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             country: Country whose results are boosted (Hong Kong is not supported).
             language: Language whose results are boosted.
             search_depth: Search depth ("basic", "advanced", "fast", "ultra-fast").
-            days: Number of days back to search.
+            time_range: Relative publish-date window ("day", "week", "month", "year",
+                "d", "w", "m", "y").
+            start_date: Earliest publish date in ``YYYY-MM-DD`` format.
+            end_date: Latest publish date in ``YYYY-MM-DD`` format.
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
             **kwargs: Additional Tavily-specific options.
@@ -175,7 +215,9 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             query,
             search_depth=search_depth,
             topic="general",
-            days=days,
+            time_range=time_range,
+            start_date=start_date,
+            end_date=end_date,
             max_results=max_results,
             include_domains=include_domains,
             exclude_domains=exclude_domains,
@@ -202,7 +244,9 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
         country: CountryCode | None = None,
         language: LanguageCode | None = None,
         search_depth: SearchDepth = "basic",
-        days: int = 3,
+        time_range: TimeRange | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
         include_domains: Sequence[str] | None = None,
         exclude_domains: Sequence[str] | None = None,
         **kwargs: Any,
@@ -215,7 +259,10 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             country: Ignored (Tavily applies its country boost to web search only).
             language: Language whose results are boosted.
             search_depth: Search depth ("basic", "advanced", "fast", "ultra-fast").
-            days: Number of days back to search.
+            time_range: Relative publish-date window ("day", "week", "month", "year",
+                "d", "w", "m", "y").
+            start_date: Earliest publish date in ``YYYY-MM-DD`` format.
+            end_date: Latest publish date in ``YYYY-MM-DD`` format.
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
             **kwargs: Additional Tavily-specific options.
@@ -227,7 +274,9 @@ class AsyncTavilyClient(WebSearchProvider, NewsSearchProvider):
             query,
             search_depth=search_depth,
             topic="news",
-            days=days,
+            time_range=time_range,
+            start_date=start_date,
+            end_date=end_date,
             max_results=max_results,
             include_domains=include_domains,
             exclude_domains=exclude_domains,

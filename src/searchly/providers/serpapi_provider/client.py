@@ -52,7 +52,9 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
+            max_results: Maximum number of results to return. Google dropped the
+                ``num`` parameter, so a single request returns at most ~10 results;
+                pass ``start`` in ``**kwargs`` to request subsequent pages.
             country: Country code for regional results (converted to lowercase).
             language: Language code for results (converted to lowercase).
             location: Location string (e.g. "Austin, Texas").
@@ -64,7 +66,6 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         """
         params: dict[str, Any] = {
             "q": query,
-            "num": max_results,
             "engine": "google",
             "api_key": self.api_key,
             "output": "json",
@@ -110,7 +111,9 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
+            max_results: Maximum number of results to return. Google dropped the
+                ``num`` parameter, so a single request returns at most ~10 results;
+                pass ``start`` in ``**kwargs`` to request subsequent pages.
             country: Country code for regional results (converted to lowercase).
             language: Language code for results (converted to lowercase).
             location: Location string (e.g. "Austin, Texas").
@@ -124,7 +127,6 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         params: dict[str, Any] = {
             "q": query,
             "tbm": "nws",
-            "num": max_results,
             "engine": "google",
             "api_key": self.api_key,
             "output": "json",
