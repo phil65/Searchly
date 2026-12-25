@@ -1,7 +1,8 @@
 """Exa API client implementing search protocols."""
 
+import asyncio
 import os
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from searchly.base import (
     CountryCode,
@@ -15,6 +16,9 @@ from searchly.base import (
 if TYPE_CHECKING:
     from exa_py.api import Category, ContentsOptions
 
+
+# Exa's `/search` endpoint accepts at most 100 for `numResults`.
+MAX_RESULTS = 100
 
 # exa-py's `SearchType` values, plus "keyword" (accepted by earlier API versions).
 ExaSearchType = Literal[
@@ -46,7 +50,7 @@ class AsyncExaClient(WebSearchProvider):
         try:
             from exa_py import AsyncExa
         except ImportError as e:
-            msg = "Could not import exa_py."
+            msg = 'Could not import exa_py. Install it with: pip install "searchly[exa]"'
             raise ImportError(msg) from e
 
         self.api_key = api_key or os.getenv("EXA_API_KEY")
@@ -54,7 +58,44 @@ class AsyncExaClient(WebSearchProvider):
             msg = "No API key provided. Set EXA_API_KEY env var or pass api_key"
             raise ValueError(msg)
 
+        self._async_exa_cls = AsyncExa
         self.client = AsyncExa(api_key=self.api_key)
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def _ensure_client(self) -> Any:
+        """Return an `AsyncExa` bound to the running event loop.
+
+        Keeps the initial `self.client` on first use (so callers/tests that customize
+        it before the first search are preserved) and creates a new client when used
+        from a different event loop.
+        """
+        loop = asyncio.get_running_loop()
+        if self._loop is None:
+            self._loop = loop
+        elif self._loop is not loop:
+            self.client = self._async_exa_cls(
+                api_key=self.api_key,
+                base_url=self.client.base_url,
+            )
+            self._loop = loop
+        return self.client
+
+    async def aclose(self) -> None:
+        """Close the underlying Exa HTTP client connections."""
+        loop = self._loop
+        self._loop = None
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if loop is None or loop is running:
+            await self.client.aclose()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
 
     async def web_search(
         self,
@@ -77,7 +118,7 @@ class AsyncExaClient(WebSearchProvider):
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return.
+            max_results: Maximum number of results to return (Exa returns at most 100).
             country: Country to localize results for (sent as Exa's `user_location`,
                 unless that is passed itself).
             language: Ignored (Exa does not support language filtering).
@@ -105,10 +146,11 @@ class AsyncExaClient(WebSearchProvider):
 
         if country is not None:
             kwargs.setdefault("user_location", country)
-        response = await self.client.search(
+        client = self._ensure_client()
+        response = await client.search(
             query=query,
             contents=cast("ContentsOptions", contents),
-            num_results=max_results,
+            num_results=min(max_results, MAX_RESULTS),
             include_domains=include_domains,
             exclude_domains=exclude_domains,
             start_published_date=start_published_date,
@@ -122,7 +164,7 @@ class AsyncExaClient(WebSearchProvider):
             WebSearchResult(
                 title=result.title or "",
                 url=result.url,
-                snippet=result.text or result.summary or "",
+                snippet=result.summary or result.text or "",
             )
             for result in response.results
         ]
