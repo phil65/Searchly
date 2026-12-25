@@ -238,6 +238,18 @@ async def test_kagi_v1_web_and_news(monkeypatch: pytest.MonkeyPatch):
     assert http.calls[1]["json"]["workflow"] == "news"
 
 
+async def test_kagi_html_entities(monkeypatch: pytest.MonkeyPatch):
+    item = {"title": "Q&amp;A", "url": "https://a.example", "snippet": "&quot;I&#39;m&quot; &lt;b>"}
+    FakeHttp(monkeypatch, {"data": {"search": [item], "news": [item]}})
+    client = AsyncKagiClient(api_key="k")
+    for search in (client.web_search, client.news_search):
+        (result,) = (await search("q")).results
+        assert (result.title, result.snippet) == ("Q&A", '"I\'m" <b>')
+    # The snippet is a page's Markdown then.
+    (result,) = (await client.web_search("q", extract={"count": 1})).results
+    assert (result.title, result.snippet) == ("Q&A", item["snippet"])
+
+
 async def test_kagi_summarize_uses_v0_bot_auth(monkeypatch: pytest.MonkeyPatch):
     http = FakeHttp(monkeypatch, {"data": {"output": "Summary."}})
     client = AsyncKagiClient(api_key="k")
