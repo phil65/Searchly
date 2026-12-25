@@ -1,7 +1,10 @@
 """Brave Search API client implementing search protocols."""
 
+import asyncio
 import os
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+import anyenv
 
 from searchly.base import (
     CountryCode,
@@ -13,6 +16,11 @@ from searchly.base import (
     WebSearchResponse,
     WebSearchResult,
 )
+from searchly.exceptions import response_error
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 
 # Upper bounds of Brave's `count` per request (its request models reject more).
@@ -36,6 +44,22 @@ def _brave_language(language: LanguageCode | None, country: CountryCode | None) 
             return _BRAVE_LANGUAGES.get(language, language)
 
 
+def _is_rate_limited(response: anyenv.HttpResponse) -> bool:
+    """Whether this is the per-second limit, not the monthly quota (also a 429)."""
+    try:
+        body = response.json()
+    except anyenv.JsonLoadError:
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    return isinstance(error, dict) and error.get("code") == "RATE_LIMITED"
+
+
+def _rate_limit_reset(response: anyenv.HttpResponse) -> int:
+    """Seconds until the per-second limit resets: the first number of the header."""
+    seconds = response.headers.get("x-ratelimit-reset", "").partition(",")[0].strip()
+    return int(seconds) if seconds.isdecimal() else 1
+
+
 class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
     """Async client for Brave Search API."""
 
@@ -50,8 +74,10 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
 
         Args:
             api_key: Brave Search API key. Defaults to BRAVE_API_KEY env var.
-            retries: Number of retries for failed requests.
-            wait_time: Time to wait between retries in seconds.
+            retries: Number of retries after connection errors, server errors (5xx) and
+                Brave's per-second rate limit. Other errors are raised at once.
+            wait_time: Time to wait between retries in seconds. If the rate limit is
+                still exceeded after that, the waits get longer.
         """
         try:
             import brave_search_python_client as brave
@@ -71,9 +97,33 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
         self.retries = retries
         self.wait_time = wait_time
 
-    def _sdk_attempts(self) -> int:
-        """Convert retry count to the SDK's total-attempt parameter."""
-        return self.retries + 1 if self.retries else 0
+    async def _with_retries[T](self, search: Callable[[], Awaitable[T]]) -> T:
+        """Await `search()`, again after errors that can go away by themselves.
+
+        The SDK's own `retries` would repeat every error.
+        """
+        import brave_search_python_client as brave
+        import httpx
+
+        attempt = 0
+        while True:
+            wait = self.wait_time
+            try:
+                return await search()
+            except brave.BraveSearchAPIError as exc:
+                if isinstance(exc.__cause__, httpx.HTTPStatusError):
+                    cause = exc.__cause__.response
+                    response = anyenv.HttpResponse(cause)  # ty: ignore[invalid-argument-type]
+                    rate_limited = _is_rate_limited(response)
+                    if rate_limited:
+                        wait = max(wait, _rate_limit_reset(response) * 2**attempt)
+                    server_error = response.status_code >= 500  # noqa: PLR2004
+                    if attempt >= self.retries or not (rate_limited or server_error):
+                        raise response_error(response) from exc
+                elif attempt >= self.retries:
+                    raise
+            await asyncio.sleep(wait)
+            attempt += 1
 
     async def web_search(
         self,
@@ -106,11 +156,7 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             search_lang=_brave_language(language, country),
             **kwargs,
         )
-        response = await self.client.web(
-            req,
-            retries=self._sdk_attempts(),
-            wait_time=self.wait_time,
-        )
+        response = await self._with_retries(lambda: self.client.web(req))
 
         results = [
             WebSearchResult(
@@ -152,11 +198,7 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             search_lang=_brave_language(language, country),
             **kwargs,
         )
-        response = await self.client.news(
-            req,
-            retries=self._sdk_attempts(),
-            wait_time=self.wait_time,
-        )
+        response = await self._with_retries(lambda: self.client.news(req))
 
         results = [
             NewsSearchResult(
