@@ -35,7 +35,8 @@ configs that build clients lazily).
   It must stay importable without importing provider modules (provider imports only under
   `TYPE_CHECKING` or inside methods).
 - `src/searchly/__init__.py`: re-exports everything (protocols, models, configs, clients).
-- `src/searchly/exceptions.py`: errors used by the Tavily client. `src/searchly/log.py`: `get_logger`.
+- `src/searchly/exceptions.py`: `SearchProviderError` and its subclasses. `HttpSessionMixin` turns HTTP
+  error replies into them, with the provider's explanation. `src/searchly/log.py`: `get_logger`.
 
 ## Where to look
 

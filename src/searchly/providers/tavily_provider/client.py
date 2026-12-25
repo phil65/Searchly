@@ -1,11 +1,8 @@
 """Tavily API client implementing search protocols."""
 
 from collections.abc import Sequence  # noqa: TC003
-import contextlib
 import os
 from typing import Any, Literal
-
-import anyenv
 
 from searchly.base import (
     CountryCode,
@@ -17,12 +14,7 @@ from searchly.base import (
     WebSearchResponse,
     WebSearchResult,
 )
-from searchly.exceptions import (
-    BadRequestError,
-    InvalidAPIKeyError,
-    MissingAPIKeyError,
-    UsageLimitExceededError,
-)
+from searchly.exceptions import MissingAPIKeyError
 from searchly.http import HttpSessionMixin
 
 
@@ -71,27 +63,6 @@ TAVILY_COUNTRIES: dict[str, str] = {
     "GB": "united kingdom",
     "US": "united states",
 }
-
-
-def _extract_error_detail(exc: anyenv.ResponseError) -> str | None:
-    """Extract Tavily's error detail message from an HTTP error response."""
-    if exc.response is None:
-        return None
-    with contextlib.suppress(Exception):
-        body = exc.response.json()
-        if not isinstance(body, dict):
-            return None
-        detail = body.get("detail")
-        if isinstance(detail, dict) and isinstance(detail.get("error"), str):
-            return detail["error"]
-        if isinstance(detail, list) and detail:
-            return "; ".join(
-                str(item.get("msg", item)) if isinstance(item, dict) else str(item)
-                for item in detail
-            )
-        if isinstance(detail, str):
-            return detail
-    return None
 
 
 class AsyncTavilyClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
@@ -158,24 +129,13 @@ class AsyncTavilyClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider)
         data = {key: value for key, value in data.items() if value is not None}
 
         session = await self._session()
-        try:
-            return await session.post_json(
-                f"{self.base_url}/search",
-                json_data=data,
-                headers=self.headers,
-                timeout=self.timeout,
-                return_type=dict,
-            )
-        except anyenv.ResponseError as exc:
-            detail = _extract_error_detail(exc)
-            status = exc.status_code
-            if status == 401:  # noqa: PLR2004
-                raise InvalidAPIKeyError from exc
-            if status in {429, 432, 433}:
-                raise UsageLimitExceededError(detail or "Usage limit exceeded.") from exc
-            if status in {400, 403, 422}:
-                raise BadRequestError(detail or str(exc)) from exc
-            raise
+        return await session.post_json(
+            f"{self.base_url}/search",
+            json_data=data,
+            headers=self.headers,
+            timeout=self.timeout,
+            return_type=dict,
+        )
 
     async def web_search(
         self,

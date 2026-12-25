@@ -295,11 +295,11 @@ async def test_tavily_errors(
     error: type[Exception],
     match: str,
 ):
-    async def fail_post_json(*_: Any, **__: Any) -> dict[str, Any]:
+    async def fail_request(*_: Any, **__: Any) -> anyenv.HttpResponse:
         resp = FakeErrorResponse(status, body)
         raise anyenv.ResponseError(f"HTTP {status}", resp)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(anyenv.HttpSession, "post_json", fail_post_json)
+    monkeypatch.setattr(anyenv.HttpSession, "request", fail_request)
     client = AsyncTavilyClient(api_key="k")
     with pytest.raises(error, match=match):
         await client.web_search("q")
