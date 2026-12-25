@@ -114,6 +114,7 @@ class AsyncExaClient(WebSearchProvider):
         end_published_date: str | None = None,
         category: str | None = None,
         summary: bool | dict[str, Any] | None = None,
+        contents: dict[str, Any] | Literal[False] | None = None,
         **kwargs: Any,
     ) -> WebSearchResponse:
         """Execute a web search query.
@@ -126,32 +127,37 @@ class AsyncExaClient(WebSearchProvider):
             language: Ignored (Exa does not support language filtering).
             search_type: Type of search (Exa recommends "auto", "lite" and "deep";
                 "keyword" is no longer in exa-py's list and may be rejected).
-            max_characters: Max characters for text content.
+            max_characters: Use the page's text up to this length as snippet, instead
+                of the highlights.
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
             start_published_date: Only include content after this date (ISO 8601).
             end_published_date: Only include content before this date (ISO 8601).
             category: Category to focus search on.
-            summary: Whether to include AI summary.
+            summary: Use an AI summary as snippet.
+            contents: Exa's own `contents` option instead of highlights, e.g.
+                `{"text": True}` for the whole page. The snippet is the first of
+                summary, highlights and text that is there; `False` leaves it empty.
             **kwargs: Additional Exa-specific options.
 
         Returns:
             Unified web search response.
         """
-        text_opts: dict[str, Any] | bool = True
-        if max_characters is not None:
-            text_opts = {"max_characters": max_characters}
-
-        contents: dict[str, Any] = {"text": text_opts}
-        if summary:
-            contents["summary"] = summary
+        if contents is not False:
+            contents = dict(contents or {})
+            if max_characters is not None:
+                contents.setdefault("text", {"max_characters": max_characters})
+            if summary:
+                contents.setdefault("summary", summary)
+            elif not contents:
+                contents["highlights"] = True
 
         if country is not None:
             kwargs.setdefault("user_location", country)
         client = self._ensure_client()
         response = await client.search(
             query=query,
-            contents=cast("ContentsOptions", contents),
+            contents=cast("ContentsOptions | Literal[False]", contents),
             num_results=min(max_results, MAX_RESULTS),
             include_domains=include_domains,
             exclude_domains=exclude_domains,
@@ -166,7 +172,7 @@ class AsyncExaClient(WebSearchProvider):
             WebSearchResult(
                 title=result.title or "",
                 url=result.url,
-                snippet=result.summary or result.text or "",
+                snippet=result.summary or " ".join(result.highlights or []) or result.text or "",
             )
             for result in response.results
         ]

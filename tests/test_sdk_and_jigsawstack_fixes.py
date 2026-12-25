@@ -123,6 +123,42 @@ async def test_exa_prefers_summary_and_caps_max_results():
         server.server_close()
 
 
+@pytest.mark.parametrize(
+    ("options", "contents", "snippet"),
+    [
+        ({}, {"highlights": True}, "one two"),
+        ({"max_characters": 9}, {"text": {"maxCharacters": 9}}, "page text"),
+        ({"summary": True}, {"summary": True}, "short"),
+        ({"contents": {"text": True}}, {"text": True}, "page text"),
+        (
+            {"contents": {"highlights": {"max_characters": 9}}, "summary": {"query": "q"}},
+            {"highlights": {"maxCharacters": 9}, "summary": {"query": "q"}},
+            "short",
+        ),
+        ({"contents": False, "summary": True}, None, ""),
+    ],
+)
+async def test_exa_contents(options: dict[str, Any], contents: dict[str, Any], snippet: str):
+    """The snippet is a short excerpt by default, and `contents` can be set."""
+    pytest.importorskip("exa_py")
+    texts = {"highlights": ["one", "two"], "text": "page text", "summary": "short"}
+
+    def reply(_: str, body: Any) -> dict[str, Any]:
+        found = {name: texts[name] for name in body.get("contents") or {}}
+        return {"requestId": "1", "results": [{"id": "1", "url": "https://a.example", **found}]}
+
+    server, base_url, seen = _start_server(reply)
+    try:
+        async with AsyncExaClient(api_key="k") as client:
+            client.client.base_url = base_url
+            res = await client.web_search("x", **options)
+        assert seen[0][2].get("contents") == contents
+        assert res.results[0].snippet == snippet
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 async def test_brave_disables_text_decorations_by_default(monkeypatch: pytest.MonkeyPatch):
     """Brave web_search defaults text_decorations=False and allows overriding (#21)."""
     pytest.importorskip("brave_search_python_client")
