@@ -18,6 +18,7 @@ from searchly import (
 from searchly.exceptions import (
     BadRequestError,
     InvalidAPIKeyError,
+    SearchProviderError,
     UsageLimitExceededError,
 )
 
@@ -197,14 +198,81 @@ async def test_kagi_summarize_uses_v0_bot_auth(monkeypatch: pytest.MonkeyPatch):
     assert await client.summarize(url="https://a.example", target_language="DE") == "Summary."
     assert http.calls[0]["url"] == "https://kagi.com/api/v0/summarize"
     assert http.calls[0]["headers"] == {"Authorization": "Bot k"}
-    params = http.calls[0]["params"]
-    assert params["url"] == "https://a.example"
-    assert params["target_language"] == "DE"
-    assert params["cache"] == "true"
+    body = http.calls[0]["json"]
+    assert body["url"] == "https://a.example"
+    assert body["target_language"] == "DE"
+    assert body["cache"] is True
     with pytest.raises(ValueError, match="not both"):
         await client.summarize(url="https://a.example", text="t")
     with pytest.raises(ValueError, match="must be provided"):
         await client.summarize()
+
+
+async def test_kagi_summarize_long_text_uses_post():
+    """Long text is sent in a POST JSON body so it does not hit URL length limits."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import json
+    import threading
+
+    seen: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    class _Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self) -> None:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n)) if n else None
+            seen.append((self.command, self.path, body))
+            payload = json.dumps({"data": {"output": "long summary"}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST  # noqa: N815
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}"
+        long_text = "a" * 80_000
+        async with AsyncKagiClient(api_key="k", summarizer_base_url=base) as client:
+            summary = await client.summarize(text=long_text, cache=False)
+        assert summary == "long summary"
+        assert seen[0][0] == "POST"
+        assert seen[0][1] == "/summarize"
+        assert seen[0][2] == {
+            "engine": "cecil",
+            "summary_type": "summary",
+            "cache": False,
+            "text": long_text,
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("reply", "match"),
+    [
+        ({"meta": {}, "data": None, "error": [{"code": 1, "msg": "quota exceeded"}]}, "quota"),
+        ({"meta": {}, "data": None}, "Kagi summarizer"),
+        ({}, "Kagi summarizer"),
+    ],
+)
+async def test_kagi_summarize_null_data_raises_provider_error(
+    monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any], match: str
+):
+    FakeHttp(monkeypatch, reply)
+    client = AsyncKagiClient(api_key="k")
+    with pytest.raises(SearchProviderError, match=match):
+        await client.summarize(text="hello")
 
 
 @pytest.mark.parametrize(
