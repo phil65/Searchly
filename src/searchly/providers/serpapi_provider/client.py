@@ -194,6 +194,10 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         session = await self._session()
         response = await session.get_json(f"{self.BACKEND}/search", params=params, return_type=dict)
 
+        # Google shows some articles in a "Top News" block above the others.
+        items = response.get("top_news") or []
+        links = {item.get("link") for item in items}
+        items += [x for x in response.get("news_results") or [] if x.get("link") not in links]
         results = [
             NewsSearchResult(
                 title=item.get("title", ""),
@@ -202,7 +206,7 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
                 source=item.get("source"),
                 published=item.get("published_at") or item.get("date"),
             )
-            for item in response.get("news_results", [])
+            for item in items
         ]
         return NewsSearchResponse(results=results[:max_results])
 

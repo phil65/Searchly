@@ -61,7 +61,7 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
         max_results: int = 10,
         country: CountryCode | None = None,
         language: LanguageCode | None = None,
-        ai_overview: bool = True,
+        ai_overview: bool = False,
         safe_search: SafeSearchSetting = "moderate",
         spell_check: bool = True,
         **kwargs: Any,
@@ -73,7 +73,8 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
             max_results: Maximum number of results to return.
             country: Ignored (JigsawStack does not support country filtering).
             language: Ignored (JigsawStack does not support language filtering).
-            ai_overview: Include AI-powered overview.
+            ai_overview: Let JigsawStack generate an overview. It isn't part of the
+                response, but costs time and tokens.
             safe_search: Safe search level.
             spell_check: Enable query spell checking.
             **kwargs: Additional JigsawStack-specific options.

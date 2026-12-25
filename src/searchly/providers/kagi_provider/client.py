@@ -1,5 +1,6 @@
 """Kagi API client implementing search protocols."""
 
+import html
 import os
 from typing import Any, Literal
 
@@ -22,6 +23,11 @@ SummaryEngine = Literal["cecil", "agnes", "muriel"]
 
 # Kagi Search API v1 accepts limit in 1..1024.
 MAX_RESULTS = 1024
+
+
+def _plain(text: str | None) -> str:
+    """Kagi's titles and snippets are HTML-escaped."""
+    return html.unescape(text or "")
 
 
 class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
@@ -115,11 +121,13 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
 
         data = response.get("data")
         items = data.get("search", []) if isinstance(data, dict) else []
+        # `extract` replaces snippets by the pages' Markdown, where `&lt;` has to stay.
+        plain_snippet = str if kwargs.get("extract") else _plain
         results = [
             WebSearchResult(
-                title=item.get("title") or "",
+                title=_plain(item.get("title")),
                 url=item.get("url") or "",
-                snippet=item.get("snippet") or "",
+                snippet=plain_snippet(item.get("snippet") or ""),
             )
             for item in items
             if isinstance(item, dict) and item.get("url")
@@ -169,9 +177,9 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
                 source = str(raw_source) if raw_source else None
             results.append(
                 NewsSearchResult(
-                    title=item.get("title") or "",
+                    title=_plain(item.get("title")),
                     url=item.get("url") or "",
-                    snippet=item.get("snippet") or "",
+                    snippet=_plain(item.get("snippet")),
                     source=source,
                     published=item.get("time"),
                 )

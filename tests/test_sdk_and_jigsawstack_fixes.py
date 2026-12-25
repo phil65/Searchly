@@ -213,6 +213,21 @@ async def test_jigsawstack_strips_strong_tags_and_unescapes_html(monkeypatch: py
     assert res.results[0].snippet == "Paris is the capital; the country's <strong> & <div> city"
 
 
+async def test_jigsawstack_requests_no_overview_by_default(monkeypatch: pytest.MonkeyPatch):
+    """The overview isn't returned, so it's only generated on request."""
+    seen: list[bool] = []
+
+    async def fake_post_json(_: Any, _url: str, json_data: Any, **__: Any) -> dict[str, Any]:
+        seen.append(json_data["ai_overview"])
+        return {"success": True, "results": []}
+
+    monkeypatch.setattr(anyenv.HttpSession, "post_json", fake_post_json)
+    client = AsyncJigsawStackClient(api_key="k")
+    await client.web_search("paris")
+    await client.web_search("paris", ai_overview=True)
+    assert seen == [False, True]
+
+
 @pytest.mark.parametrize(
     ("cls", "blocked_module", "expected_extra"),
     [
