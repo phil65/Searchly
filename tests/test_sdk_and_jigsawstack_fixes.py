@@ -66,6 +66,22 @@ def test_exa_works_across_multiple_event_loops():
         server.server_close()
 
 
+def test_exa_works_after_aclose_on_another_event_loop():
+    """aclose() from another loop doesn't leave a client that belongs to the closed one."""
+    pytest.importorskip("exa_py")
+    server, base_url, seen = _start_server({"requestId": "1", "results": []})
+    try:
+        client = AsyncExaClient(api_key="k")
+        client.client.base_url = base_url
+        for _ in range(3):
+            asyncio.run(client.web_search("x"))
+            asyncio.run(client.aclose())
+        assert len(seen) == 3  # noqa: PLR2004
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 async def test_exa_async_context_manager_and_aclose():
     """AsyncExaClient supports async with and aclose() (#20)."""
     pytest.importorskip("exa_py")

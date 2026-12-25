@@ -62,6 +62,9 @@ class AsyncExaClient(WebSearchProvider):
         self.client = AsyncExa(api_key=self.api_key)
         self._loop: asyncio.AbstractEventLoop | None = None
 
+    def _new_client(self) -> Any:
+        return self._async_exa_cls(api_key=self.api_key, base_url=self.client.base_url)
+
     def _ensure_client(self) -> Any:
         """Return an `AsyncExa` bound to the running event loop.
 
@@ -73,10 +76,7 @@ class AsyncExaClient(WebSearchProvider):
         if self._loop is None:
             self._loop = loop
         elif self._loop is not loop:
-            self.client = self._async_exa_cls(
-                api_key=self.api_key,
-                base_url=self.client.base_url,
-            )
+            self.client = self._new_client()
             self._loop = loop
         return self.client
 
@@ -90,6 +90,8 @@ class AsyncExaClient(WebSearchProvider):
             running = None
         if loop is None or loop is running:
             await self.client.aclose()
+        else:  # its connections went with their loop; `_ensure_client` must not reuse it
+            self.client = self._new_client()
 
     async def __aenter__(self) -> Self:
         return self
