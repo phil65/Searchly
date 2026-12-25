@@ -113,6 +113,24 @@ async def test_serpapi_web_and_news(monkeypatch: pytest.MonkeyPatch):
     assert "num" not in params
 
 
+async def test_serpapi_top_news(monkeypatch: pytest.MonkeyPatch):
+    def item(name: str, **extra: str) -> dict[str, str]:
+        return {"title": name, "link": f"https://{name}.example", "source": "Src", **extra}
+
+    FakeHttp(
+        monkeypatch,
+        {
+            "top_news": [item("a", published_at="2026-09-22 14:47:00 UTC"), item("b")],
+            "news_results": [item("b", snippet="S"), item("c")],
+        },
+    )
+    news = await AsyncSerpAPIClient(api_key="k").news_search("q")
+    assert [result.title for result in news.results] == ["a", "b", "c"]
+    assert news.results[0].published == "2026-09-22 14:47:00 UTC"
+    news = await AsyncSerpAPIClient(api_key="k").news_search("q", max_results=1)
+    assert [result.title for result in news.results] == ["a"]
+
+
 async def test_you_v1_web_search(monkeypatch: pytest.MonkeyPatch):
     http = FakeHttp(
         monkeypatch,
