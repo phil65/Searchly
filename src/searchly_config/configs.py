@@ -395,6 +395,9 @@ class YouConfig(BaseSearchProviderConfig):
     base_url: str = Field(default="https://ydc-index.io/v1", title="Base URL")
     """Base URL for the API."""
 
+    timeout: float = Field(default=90, gt=0, title="Timeout")
+    """Request timeout in seconds."""
+
     def is_configured(self) -> bool:
         """Check if You.com credentials are configured."""
         return bool(self.api_key) or bool(os.getenv("YOU_API_KEY"))
@@ -404,7 +407,7 @@ class YouConfig(BaseSearchProviderConfig):
         from searchly.providers.you_provider.you import AsyncYouClient
 
         api_key = self.api_key.get_secret_value() if self.api_key else None
-        return AsyncYouClient(api_key=api_key, base_url=self.base_url)
+        return AsyncYouClient(api_key=api_key, base_url=self.base_url, timeout=self.timeout)
 
 
 # Union type for web search provider configurations (all providers support web search)

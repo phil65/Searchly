@@ -14,6 +14,7 @@ from searchly import (
     NewsSearchProvider,
     NewsSearchResult,
     WebSearchResult,
+    YouConfig,
 )
 from searchly.exceptions import (
     BadRequestError,
@@ -146,6 +147,33 @@ async def test_you_v1_web_search(monkeypatch: pytest.MonkeyPatch):
     assert http.calls[0]["headers"] == {"X-API-Key": "k"}
     body = http.calls[0]["json"]
     assert (body["country"], body["language"], body["freshness"]) == ("US", "EN", "week")
+
+
+@pytest.mark.parametrize(
+    ("mode", "contents", "count", "snippet"),
+    [
+        ("highlights", {"highlights": ["p1", "p2"]}, 50, "p1 p2"),
+        ("full_page", {"markdown": "# Page", "html": "<h1>Page</h1>"}, 100, "# Page"),
+        ("full_page", {"html": "<h1>Page</h1>"}, 100, "<h1>Page</h1>"),
+        ("full_page", None, 100, "D"),  # not in the cache
+    ],
+)
+async def test_you_extraction(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    contents: dict[str, Any] | None,
+    count: int,
+    snippet: str,
+):
+    item = {"title": "T", "url": "https://a.example", "description": "D", "snippets": ["s"]}
+    http = FakeHttp(monkeypatch, {"results": {"web": [{**item, "contents": contents}]}})
+    client = YouConfig(api_key="k", timeout=120).get_provider()  # type: ignore[arg-type]
+    extraction = {"extraction_mode": mode}
+    web = await client.web_search("q", max_results=100, extraction=extraction)
+    assert [result.snippet for result in web.results] == [snippet]
+    assert http.calls[0]["json"]["count"] == count
+    assert http.calls[0]["json"]["extraction"] == extraction
+    assert http.calls[0]["timeout"] == 120  # noqa: PLR2004
 
 
 async def test_kagi_v1_web_and_news(monkeypatch: pytest.MonkeyPatch):
