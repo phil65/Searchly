@@ -163,7 +163,7 @@ class ExaConfig(BaseSearchProviderConfig):
 class JigsawStackConfig(BaseSearchProviderConfig):
     """JigsawStack provider configuration.
 
-    Uses the JigsawStack API for web search with AI overview.
+    Uses the JigsawStack API for web search.
     Limited filtering options.
     """
 
