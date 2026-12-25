@@ -90,7 +90,6 @@ DATAFORSEO_COUNTRY_MAP: dict[str, int] = {
     "PH": 2608,
     "PL": 2616,
     "PT": 2620,
-    "RU": 2643,
     "SA": 2682,
     "ZA": 2710,
     "ES": 2724,
@@ -112,7 +111,11 @@ class WebSearchResult(Schema):
 
 
 class NewsSearchResult(Schema):
-    """Individual news search result."""
+    """Individual news search result.
+
+    Note: ``published`` format depends on the provider (absolute timestamp when
+    available, falling back to a relative time string such as ``"2 hours ago"``).
+    """
 
     title: str
     url: str

@@ -22,9 +22,29 @@ from searchly.http import HttpSessionMixin
 
 
 OSType = Literal["windows", "macos", "android", "ios"]
-DeviceType = Literal["desktop", "mobile", "tablet"]
+NewsOSType = Literal["windows", "macos"]
+DeviceType = Literal["desktop", "mobile"]
 
 OK_STATUS = 20000
+NO_RESULTS_STATUS = 40102
+MAX_RESULTS = 200
+
+
+def _dataforseo_language(language: LanguageCode | None, country: CountryCode | None) -> str:
+    """Map ISO 639-1 language codes to DataForSEO's supported `language_code` values."""
+    if language == "zh":
+        return "zh-TW" if country in {"TW", "HK"} else "zh-CN"
+    return language or "en"
+
+
+def _dataforseo_location(country: CountryCode | None) -> int:
+    """Resolve an ISO 3166-1 alpha-2 country code to a DataForSEO `location_code`."""
+    if country is None:
+        return 2840
+    if country not in DATAFORSEO_COUNTRY_MAP:
+        msg = f"DataForSEO does not support country {country!r}"
+        raise ValueError(msg)
+    return DATAFORSEO_COUNTRY_MAP[country]
 
 
 def _check_status(obj: dict[str, Any]) -> None:
@@ -44,10 +64,23 @@ def _task_items(data: dict[str, Any]) -> list[dict[str, Any]]:
     _check_status(data)
     if not (tasks := data.get("tasks")):
         return []
+    if tasks[0].get("status_code") == NO_RESULTS_STATUS:
+        return []
     _check_status(tasks[0])
     if not (task_result := tasks[0].get("result")):
         return []
     return task_result[0].get("items") or []
+
+
+def _news_item_to_result(item: dict[str, Any]) -> NewsSearchResult:
+    """Map a DataForSEO news item or `top_stories_element` to a `NewsSearchResult`."""
+    return NewsSearchResult(
+        title=item.get("title") or "",
+        url=item.get("url") or "",
+        snippet=item.get("snippet") or "",
+        source=item.get("source") or item.get("domain"),
+        published=item.get("timestamp"),
+    )
 
 
 class AsyncDataForSEOClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
@@ -59,6 +92,7 @@ class AsyncDataForSEOClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvi
         login: str | None = None,
         password: str | None = None,
         base_url: str = "https://api.dataforseo.com/v3",
+        timeout: float = 90,
     ):
         """Initialize DataForSEO client.
 
@@ -66,6 +100,7 @@ class AsyncDataForSEOClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvi
             login: DataForSEO login. Defaults to DATAFORSEO_LOGIN env var.
             password: DataForSEO password. Defaults to DATAFORSEO_PASSWORD env var.
             base_url: Base URL for the API.
+            timeout: Request timeout in seconds.
         """
         self.login = login or os.getenv("DATAFORSEO_LOGIN")
         self.password = password or os.getenv("DATAFORSEO_PASSWORD")
@@ -78,6 +113,7 @@ class AsyncDataForSEOClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvi
             raise ValueError(msg)
 
         self.base_url = base_url
+        self.timeout = timeout
         auth = base64.b64encode(f"{self.login}:{self.password}".encode()).decode()
         self.headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json"}
 
@@ -89,47 +125,51 @@ class AsyncDataForSEOClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvi
         country: CountryCode | None = None,
         language: LanguageCode | None = None,
         device: DeviceType = "desktop",
-        os: OSType = "windows",
+        os: OSType | None = None,
         **kwargs: Any,
     ) -> WebSearchResponse:
         """Execute a web search query.
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return (max 100).
+            max_results: Maximum number of results to return (max 200; DataForSEO bills
+                per 10 results, so larger values cost more).
             country: Country code for regional results (ISO 3166-1 alpha-2).
             language: Language code for results (ISO 639-1).
-            device: Device type for results.
-            os: Operating system for results.
+            device: Device type for results ("desktop" or "mobile").
+            os: Operating system for results. Omitted by default so DataForSEO picks
+                an OS matching ``device``.
             **kwargs: Additional DataForSEO-specific options.
 
         Returns:
             Unified web search response.
         """
-        # Default to US (2840) if no country specified
-        location_code = DATAFORSEO_COUNTRY_MAP.get(country, 2840) if country else 2840
+        location_code = _dataforseo_location(country)
 
         endpoint = "/serp/google/organic/live/advanced"
         task: dict[str, Any] = {
             "keyword": query,
             "location_code": location_code,
-            "language_code": language or "en",
+            "language_code": _dataforseo_language(language, country),
             "device": device,
-            "os": os,
-            "depth": min(max_results, 100),
+            "depth": min(max_results, MAX_RESULTS),
             **kwargs,
         }
+        if os is not None:
+            task["os"] = os
 
         url = f"{self.base_url}{endpoint}"
         session = await self._session()
-        data = await session.post_json(url, [task], headers=self.headers, return_type=dict)
+        data = await session.post_json(
+            url, [task], headers=self.headers, timeout=self.timeout, return_type=dict
+        )
 
         items = _task_items(data)
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
+                title=item.get("title") or "",
+                url=item.get("url") or "",
                 snippet=item.get("description") or "",
             )
             for item in items
@@ -144,55 +184,66 @@ class AsyncDataForSEOClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvi
         max_results: int = 10,
         country: CountryCode | None = None,
         language: LanguageCode | None = None,
-        device: DeviceType = "desktop",
-        os: OSType = "windows",
+        device: Literal["desktop"] = "desktop",
+        os: NewsOSType | None = None,
         **kwargs: Any,
     ) -> NewsSearchResponse:
         """Execute a news search query.
 
         Args:
             query: Search query string.
-            max_results: Maximum number of results to return (max 100).
+            max_results: Maximum number of results to return (max 200; DataForSEO bills
+                per 10 results, so larger values cost more).
             country: Country code for regional results (ISO 3166-1 alpha-2).
             language: Language code for results (ISO 639-1).
-            device: Device type for results.
-            os: Operating system for results.
+            device: Device type for results (DataForSEO news supports ``"desktop"`` only).
+            os: Operating system for results (``"windows"`` or ``"macos"``). Omitted by
+                default so DataForSEO uses its default desktop OS.
             **kwargs: Additional DataForSEO-specific options.
 
         Returns:
             Unified news search response.
         """
-        # Default to US (2840) if no country specified
-        location_code = DATAFORSEO_COUNTRY_MAP.get(country, 2840) if country else 2840
+        if device != "desktop":
+            msg = f"DataForSEO news search supports only 'desktop' device, got {device!r}"
+            raise ValueError(msg)
+        if os is not None and os not in {"windows", "macos"}:
+            msg = f"DataForSEO news search supports only 'windows' or 'macos' os, got {os!r}"
+            raise ValueError(msg)
+
+        location_code = _dataforseo_location(country)
 
         endpoint = "/serp/google/news/live/advanced"
         task: dict[str, Any] = {
             "keyword": query,
             "location_code": location_code,
-            "language_code": language or "en",
+            "language_code": _dataforseo_language(language, country),
             "device": device,
-            "os": os,
-            "depth": min(max_results, 100),
+            "depth": min(max_results, MAX_RESULTS),
             **kwargs,
         }
+        if os is not None:
+            task["os"] = os
 
         url = f"{self.base_url}{endpoint}"
         session = await self._session()
-        data = await session.post_json(url, [task], headers=self.headers, return_type=dict)
+        data = await session.post_json(
+            url, [task], headers=self.headers, timeout=self.timeout, return_type=dict
+        )
 
         items = _task_items(data)
 
-        results = [
-            NewsSearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
-                snippet=item.get("snippet") or "",
-                source=item.get("domain"),
-                published=item.get("timestamp"),
-            )
-            for item in items
-            if item.get("type") in {"news_search", "top_stories"}
-        ]
+        results: list[NewsSearchResult] = []
+        for item in items:
+            item_type = item.get("type")
+            if item_type == "news_search":
+                results.append(_news_item_to_result(item))
+            elif item_type == "top_stories":
+                results.extend(
+                    _news_item_to_result(nested)
+                    for nested in (item.get("items") or [])
+                    if isinstance(nested, dict)
+                )
         return NewsSearchResponse(results=results[:max_results])
 
 
