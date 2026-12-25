@@ -1,6 +1,8 @@
 """SerpAPI client implementing search protocols."""
 
+import logging
 import os
+import re
 from typing import TYPE_CHECKING, Any, Literal
 
 from searchly.base import (
@@ -20,6 +22,51 @@ if TYPE_CHECKING:
 
 TimePeriod = Literal["d", "w", "m", "y"]
 
+_API_KEY_PARAM_RE = re.compile(r"([?&]api_key=)[^&\s\"']*")
+
+
+class _RedactApiKeyFilter(logging.Filter):
+    """Mask `api_key=...` query parameters in `httpx2` request logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "api_key=" in record.msg:
+            record.msg = _API_KEY_PARAM_RE.sub(r"\1***", record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _API_KEY_PARAM_RE.sub(r"\1***", str(arg))
+                if not isinstance(arg, int | float) and "api_key=" in str(arg)
+                else arg
+                for arg in record.args
+            )
+        elif isinstance(record.args, dict):
+            record.args = {
+                k: (
+                    _API_KEY_PARAM_RE.sub(r"\1***", str(v))
+                    if not isinstance(v, int | float) and "api_key=" in str(v)
+                    else v
+                )
+                for k, v in record.args.items()
+            }
+        return True
+
+
+def _install_httpx2_log_filter() -> None:
+    """Attach `_RedactApiKeyFilter` to the `httpx2` logger once."""
+    logger = logging.getLogger("httpx2")
+    if not any(isinstance(f, _RedactApiKeyFilter) for f in logger.filters):
+        logger.addFilter(_RedactApiKeyFilter())
+
+
+def _serpapi_language(language: LanguageCode, country: CountryCode | None) -> str:
+    """Map ISO 639-1 language codes to SerpAPI's supported Google `hl` values."""
+    if language == "zh":
+        if country == "TW":
+            return "zh-tw"
+        if country == "HK":
+            return "zh-hk"
+        return "zh-cn"
+    return language.lower()
+
 
 class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
     """Async client for SerpAPI."""
@@ -36,6 +83,7 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         if not self.api_key:
             msg = "No API key provided. Set SERPAPI_KEY env var or pass api_key"
             raise ValueError(msg)
+        _install_httpx2_log_filter()
 
     async def web_search(
         self,
@@ -58,7 +106,7 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
             country: Country code for regional results (converted to lowercase).
             language: Language code for results (converted to lowercase).
             location: Location string (e.g. "Austin, Texas").
-            safe: Enable safe search.
+            safe: Enable safe search (``"active"`` when True, ``"off"`` when False).
             **kwargs: Additional SerpAPI-specific options.
 
         Returns:
@@ -76,11 +124,10 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         if country:
             params["gl"] = country.lower()
         if language:
-            params["hl"] = language.lower()
+            params["hl"] = _serpapi_language(language, country)
         if location:
             params["location"] = location
-        if safe:
-            params["safe"] = "active"
+        params["safe"] = "active" if safe else "off"
 
         session = await self._session()
         response = await session.get_json(f"{self.BACKEND}/search", params=params, return_type=dict)
@@ -117,7 +164,7 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
             country: Country code for regional results (converted to lowercase).
             language: Language code for results (converted to lowercase).
             location: Location string (e.g. "Austin, Texas").
-            safe: Enable safe search.
+            safe: Enable safe search (``"active"`` when True, ``"off"`` when False).
             time_period: Time period filter ("d"=day, "w"=week, "m"=month, "y"=year).
             **kwargs: Additional SerpAPI-specific options.
 
@@ -137,11 +184,10 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         if country:
             params["gl"] = country.lower()
         if language:
-            params["hl"] = language.lower()
+            params["hl"] = _serpapi_language(language, country)
         if location:
             params["location"] = location
-        if safe:
-            params["safe"] = "active"
+        params["safe"] = "active" if safe else "off"
         if time_period:
             params["tbs"] = f"qdr:{time_period}"
 
@@ -154,7 +200,7 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
                 url=item.get("link", ""),
                 snippet=item.get("snippet", ""),
                 source=item.get("source"),
-                published=item.get("date"),
+                published=item.get("published_at") or item.get("date"),
             )
             for item in response.get("news_results", [])
         ]

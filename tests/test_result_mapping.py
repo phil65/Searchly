@@ -107,7 +107,7 @@ async def test_serpapi_web_and_news(monkeypatch: pytest.MonkeyPatch):
     assert news.results[0].snippet == ""
     params = http.calls[1]["params"]
     assert (params["tbm"], params["tbs"]) == ("nws", "qdr:d")
-    assert "safe" not in params
+    assert params["safe"] == "off"
     assert "num" not in params
 
 
