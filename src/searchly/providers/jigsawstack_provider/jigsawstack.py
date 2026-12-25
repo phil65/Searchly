@@ -1,6 +1,8 @@
 """JigsawStack API client implementing search protocols."""
 
+import html
 import os
+import re
 from typing import Any, Literal
 
 import anyenv
@@ -16,6 +18,13 @@ from searchly.http import HttpSessionMixin
 
 
 SafeSearchSetting = Literal["moderate", "strict", "off"]
+
+_STRONG_TAG_RE = re.compile(r"</?strong>", re.IGNORECASE)
+
+
+def _clean_snippet(text: str) -> str:
+    """Strip highlight `<strong>` tags and decode HTML entities."""
+    return html.unescape(_STRONG_TAG_RE.sub("", text))
 
 
 class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
@@ -93,7 +102,7 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
             WebSearchResult(
                 title=item.get("title", ""),
                 url=item.get("url", ""),
-                snippet=item.get("description", ""),
+                snippet=_clean_snippet(item.get("description") or ""),
             )
             for item in data.get("results", [])
         ]

@@ -53,7 +53,14 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             retries: Number of retries for failed requests.
             wait_time: Time to wait between retries in seconds.
         """
-        import brave_search_python_client as brave
+        try:
+            import brave_search_python_client as brave
+        except ImportError as e:
+            msg = (
+                "Could not import brave_search_python_client. "
+                'Install it with: pip install "searchly[brave_search_python_client]"'
+            )
+            raise ImportError(msg) from e
 
         self.api_key = api_key or os.getenv("BRAVE_API_KEY")
         if not self.api_key:
@@ -63,6 +70,10 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
         self.client = brave.BraveSearch(api_key=self.api_key)
         self.retries = retries
         self.wait_time = wait_time
+
+    def _sdk_attempts(self) -> int:
+        """Convert retry count to the SDK's total-attempt parameter."""
+        return self.retries + 1 if self.retries else 0
 
     async def web_search(
         self,
@@ -87,6 +98,7 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
         """
         import brave_search_python_client as brave
 
+        kwargs.setdefault("text_decorations", False)
         req = brave.WebSearchRequest(
             q=query,
             count=min(max_results, MAX_WEB_COUNT),
@@ -94,7 +106,11 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             search_lang=_brave_language(language, country),
             **kwargs,
         )
-        response = await self.client.web(req, retries=self.retries, wait_time=self.wait_time)
+        response = await self.client.web(
+            req,
+            retries=self._sdk_attempts(),
+            wait_time=self.wait_time,
+        )
 
         results = [
             WebSearchResult(
@@ -136,7 +152,11 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
             search_lang=_brave_language(language, country),
             **kwargs,
         )
-        response = await self.client.news(req, retries=self.retries, wait_time=self.wait_time)
+        response = await self.client.news(
+            req,
+            retries=self._sdk_attempts(),
+            wait_time=self.wait_time,
+        )
 
         results = [
             NewsSearchResult(
@@ -144,7 +164,7 @@ class AsyncBraveSearch(WebSearchProvider, NewsSearchProvider):
                 url=str(item.url),
                 snippet=item.description,
                 source=item.meta_url.hostname if item.meta_url else None,
-                published=item.age,
+                published=item.page_age or item.age,
             )
             for item in response.results
         ]
