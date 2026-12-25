@@ -14,6 +14,7 @@ from searchly import (
     NewsSearchProvider,
     NewsSearchResult,
     WebSearchResult,
+    YouConfig,
 )
 from searchly.exceptions import (
     BadRequestError,
@@ -112,6 +113,24 @@ async def test_serpapi_web_and_news(monkeypatch: pytest.MonkeyPatch):
     assert "num" not in params
 
 
+async def test_serpapi_top_news(monkeypatch: pytest.MonkeyPatch):
+    def item(name: str, **extra: str) -> dict[str, str]:
+        return {"title": name, "link": f"https://{name}.example", "source": "Src", **extra}
+
+    FakeHttp(
+        monkeypatch,
+        {
+            "top_news": [item("a", published_at="2026-09-22 14:47:00 UTC"), item("b")],
+            "news_results": [item("b", snippet="S"), item("c")],
+        },
+    )
+    news = await AsyncSerpAPIClient(api_key="k").news_search("q")
+    assert [result.title for result in news.results] == ["a", "b", "c"]
+    assert news.results[0].published == "2026-09-22 14:47:00 UTC"
+    news = await AsyncSerpAPIClient(api_key="k").news_search("q", max_results=1)
+    assert [result.title for result in news.results] == ["a"]
+
+
 async def test_you_v1_web_search(monkeypatch: pytest.MonkeyPatch):
     http = FakeHttp(
         monkeypatch,
@@ -146,6 +165,33 @@ async def test_you_v1_web_search(monkeypatch: pytest.MonkeyPatch):
     assert http.calls[0]["headers"] == {"X-API-Key": "k"}
     body = http.calls[0]["json"]
     assert (body["country"], body["language"], body["freshness"]) == ("US", "EN", "week")
+
+
+@pytest.mark.parametrize(
+    ("mode", "contents", "count", "snippet"),
+    [
+        ("highlights", {"highlights": ["p1", "p2"]}, 50, "p1 p2"),
+        ("full_page", {"markdown": "# Page", "html": "<h1>Page</h1>"}, 100, "# Page"),
+        ("full_page", {"html": "<h1>Page</h1>"}, 100, "<h1>Page</h1>"),
+        ("full_page", None, 100, "D"),  # not in the cache
+    ],
+)
+async def test_you_extraction(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    contents: dict[str, Any] | None,
+    count: int,
+    snippet: str,
+):
+    item = {"title": "T", "url": "https://a.example", "description": "D", "snippets": ["s"]}
+    http = FakeHttp(monkeypatch, {"results": {"web": [{**item, "contents": contents}]}})
+    client = YouConfig(api_key="k", timeout=120).get_provider()  # type: ignore[arg-type]
+    extraction = {"extraction_mode": mode}
+    web = await client.web_search("q", max_results=100, extraction=extraction)
+    assert [result.snippet for result in web.results] == [snippet]
+    assert http.calls[0]["json"]["count"] == count
+    assert http.calls[0]["json"]["extraction"] == extraction
+    assert http.calls[0]["timeout"] == 120  # noqa: PLR2004
 
 
 async def test_kagi_v1_web_and_news(monkeypatch: pytest.MonkeyPatch):
@@ -190,6 +236,18 @@ async def test_kagi_v1_web_and_news(monkeypatch: pytest.MonkeyPatch):
         )
     ]
     assert http.calls[1]["json"]["workflow"] == "news"
+
+
+async def test_kagi_html_entities(monkeypatch: pytest.MonkeyPatch):
+    item = {"title": "Q&amp;A", "url": "https://a.example", "snippet": "&quot;I&#39;m&quot; &lt;b>"}
+    FakeHttp(monkeypatch, {"data": {"search": [item], "news": [item]}})
+    client = AsyncKagiClient(api_key="k")
+    for search in (client.web_search, client.news_search):
+        (result,) = (await search("q")).results
+        assert (result.title, result.snippet) == ("Q&A", '"I\'m" <b>')
+    # The snippet is a page's Markdown then.
+    (result,) = (await client.web_search("q", extract={"count": 1})).results
+    assert (result.title, result.snippet) == ("Q&A", item["snippet"])
 
 
 async def test_kagi_summarize_uses_v0_bot_auth(monkeypatch: pytest.MonkeyPatch):
@@ -295,11 +353,11 @@ async def test_tavily_errors(
     error: type[Exception],
     match: str,
 ):
-    async def fail_post_json(*_: Any, **__: Any) -> dict[str, Any]:
+    async def fail_request(*_: Any, **__: Any) -> anyenv.HttpResponse:
         resp = FakeErrorResponse(status, body)
         raise anyenv.ResponseError(f"HTTP {status}", resp)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(anyenv.HttpSession, "post_json", fail_post_json)
+    monkeypatch.setattr(anyenv.HttpSession, "request", fail_request)
     client = AsyncTavilyClient(api_key="k")
     with pytest.raises(error, match=match):
         await client.web_search("q")

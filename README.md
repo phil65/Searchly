@@ -104,6 +104,9 @@ Serper, Tavily, You.com) keep one HTTP connection per instance (per event loop);
   options are extra keyword arguments.
 - **Unified results**: `WebSearchResponse` / `NewsSearchResponse` with `WebSearchResult`
   (`title`, `url`, `snippet`) and `NewsSearchResult` (adds `source`, `published`).
+- **Common errors**: an error reply raises a `SearchProviderError` with the provider's explanation
+  (`InvalidAPIKeyError`, `UsageLimitExceededError`, `BadRequestError`, else `ProviderResponseError`).
+  Exa raises the exceptions of its SDK.
 - **Typed**: `CountryCode` and `LanguageCode` literals, full type hints, `py.typed`.
 - **Config models**: `WebSearchProviderConfig`, `NewsSearchProviderConfig`, `get_config_class()`
   for building providers from settings, with secrets stored as `SecretStr`.

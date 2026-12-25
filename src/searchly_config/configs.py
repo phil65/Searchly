@@ -76,7 +76,7 @@ class BraveSearchConfig(BaseSearchProviderConfig):
     """Brave Search API key. Defaults to BRAVE_API_KEY env var."""
 
     retries: int = Field(default=0, ge=0, title="Retries", examples=[0, 3, 5])
-    """Number of retries for failed requests."""
+    """Number of retries after connection errors, server errors and the per-second rate limit."""
 
     wait_time: int = Field(default=2, ge=0, title="Wait Time", examples=[1, 2, 5])
     """Time to wait between retries in seconds."""
@@ -163,7 +163,7 @@ class ExaConfig(BaseSearchProviderConfig):
 class JigsawStackConfig(BaseSearchProviderConfig):
     """JigsawStack provider configuration.
 
-    Uses the JigsawStack API for web search with AI overview.
+    Uses the JigsawStack API for web search.
     Limited filtering options.
     """
 
@@ -395,6 +395,9 @@ class YouConfig(BaseSearchProviderConfig):
     base_url: str = Field(default="https://ydc-index.io/v1", title="Base URL")
     """Base URL for the API."""
 
+    timeout: float = Field(default=90, gt=0, title="Timeout")
+    """Request timeout in seconds."""
+
     def is_configured(self) -> bool:
         """Check if You.com credentials are configured."""
         return bool(self.api_key) or bool(os.getenv("YOU_API_KEY"))
@@ -404,7 +407,7 @@ class YouConfig(BaseSearchProviderConfig):
         from searchly.providers.you_provider.you import AsyncYouClient
 
         api_key = self.api_key.get_secret_value() if self.api_key else None
-        return AsyncYouClient(api_key=api_key, base_url=self.base_url)
+        return AsyncYouClient(api_key=api_key, base_url=self.base_url, timeout=self.timeout)
 
 
 # Union type for web search provider configurations (all providers support web search)

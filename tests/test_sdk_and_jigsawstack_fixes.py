@@ -11,7 +11,12 @@ from typing import TYPE_CHECKING, Any
 import anyenv
 import pytest
 
-from searchly import AsyncBraveSearch, AsyncExaClient, AsyncJigsawStackClient
+from searchly import (
+    AsyncBraveSearch,
+    AsyncExaClient,
+    AsyncJigsawStackClient,
+    ProviderResponseError,
+)
 
 
 if TYPE_CHECKING:
@@ -66,6 +71,22 @@ def test_exa_works_across_multiple_event_loops():
         server.server_close()
 
 
+def test_exa_works_after_aclose_on_another_event_loop():
+    """aclose() from another loop doesn't leave a client that belongs to the closed one."""
+    pytest.importorskip("exa_py")
+    server, base_url, seen = _start_server({"requestId": "1", "results": []})
+    try:
+        client = AsyncExaClient(api_key="k")
+        client.client.base_url = base_url
+        for _ in range(3):
+            asyncio.run(client.web_search("x"))
+            asyncio.run(client.aclose())
+        assert len(seen) == 3  # noqa: PLR2004
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 async def test_exa_async_context_manager_and_aclose():
     """AsyncExaClient supports async with and aclose() (#20)."""
     pytest.importorskip("exa_py")
@@ -107,6 +128,42 @@ async def test_exa_prefers_summary_and_caps_max_results():
         server.server_close()
 
 
+@pytest.mark.parametrize(
+    ("options", "contents", "snippet"),
+    [
+        ({}, {"highlights": True}, "one two"),
+        ({"max_characters": 9}, {"text": {"maxCharacters": 9}}, "page text"),
+        ({"summary": True}, {"summary": True}, "short"),
+        ({"contents": {"text": True}}, {"text": True}, "page text"),
+        (
+            {"contents": {"highlights": {"max_characters": 9}}, "summary": {"query": "q"}},
+            {"highlights": {"maxCharacters": 9}, "summary": {"query": "q"}},
+            "short",
+        ),
+        ({"contents": False, "summary": True}, None, ""),
+    ],
+)
+async def test_exa_contents(options: dict[str, Any], contents: dict[str, Any], snippet: str):
+    """The snippet is a short excerpt by default, and `contents` can be set."""
+    pytest.importorskip("exa_py")
+    texts = {"highlights": ["one", "two"], "text": "page text", "summary": "short"}
+
+    def reply(_: str, body: Any) -> dict[str, Any]:
+        found = {name: texts[name] for name in body.get("contents") or {}}
+        return {"requestId": "1", "results": [{"id": "1", "url": "https://a.example", **found}]}
+
+    server, base_url, seen = _start_server(reply)
+    try:
+        async with AsyncExaClient(api_key="k") as client:
+            client.client.base_url = base_url
+            res = await client.web_search("x", **options)
+        assert seen[0][2].get("contents") == contents
+        assert res.results[0].snippet == snippet
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 async def test_brave_disables_text_decorations_by_default(monkeypatch: pytest.MonkeyPatch):
     """Brave web_search defaults text_decorations=False and allows overriding (#21)."""
     pytest.importorskip("brave_search_python_client")
@@ -130,13 +187,11 @@ async def test_brave_disables_text_decorations_by_default(monkeypatch: pytest.Mo
 async def test_brave_retries_makes_expected_attempts(retries: int, expected_requests: int):
     """Brave retries=N makes 1 initial request plus N retries (#24)."""
     pytest.importorskip("brave_search_python_client")
-    from brave_search_python_client import BraveSearchAPIError
-
     server, base_url, seen = _start_server({}, status=500)
     try:
         client = AsyncBraveSearch(api_key="k", retries=retries, wait_time=0)
         client.client._base_url = f"{base_url}/"
-        with pytest.raises(BraveSearchAPIError):
+        with pytest.raises(ProviderResponseError):
             await client.web_search("x")
         assert len(seen) == expected_requests
     finally:
@@ -211,6 +266,21 @@ async def test_jigsawstack_strips_strong_tags_and_unescapes_html(monkeypatch: py
     client = AsyncJigsawStackClient(api_key="k")
     res = await client.web_search("paris")
     assert res.results[0].snippet == "Paris is the capital; the country's <strong> & <div> city"
+
+
+async def test_jigsawstack_requests_no_overview_by_default(monkeypatch: pytest.MonkeyPatch):
+    """The overview isn't returned, so it's only generated on request."""
+    seen: list[bool] = []
+
+    async def fake_post_json(_: Any, _url: str, json_data: Any, **__: Any) -> dict[str, Any]:
+        seen.append(json_data["ai_overview"])
+        return {"success": True, "results": []}
+
+    monkeypatch.setattr(anyenv.HttpSession, "post_json", fake_post_json)
+    client = AsyncJigsawStackClient(api_key="k")
+    await client.web_search("paris")
+    await client.web_search("paris", ai_overview=True)
+    assert seen == [False, True]
 
 
 @pytest.mark.parametrize(
