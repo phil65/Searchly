@@ -34,12 +34,14 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
         *,
         api_key: str | None = None,
         base_url: str = "https://api.linkup.so/v1",
+        timeout: float = 60,
     ):
         """Initialize LinkUp client.
 
         Args:
             api_key: LinkUp API key. Defaults to LINKUP_API_KEY env var.
             base_url: Base URL for the API.
+            timeout: Request timeout in seconds.
         """
         self.api_key = api_key or os.getenv("LINKUP_API_KEY")
         if not self.api_key:
@@ -47,6 +49,7 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
             raise ValueError(msg)
 
         self.base_url = base_url
+        self.timeout = timeout
         self.headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -90,6 +93,7 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
             f"{self.base_url}/search",
             json_data=payload,
             headers=self.headers,
+            timeout=self.timeout,
             return_type=dict,
         )
         results = [

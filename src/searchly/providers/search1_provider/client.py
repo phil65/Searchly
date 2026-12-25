@@ -53,12 +53,14 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
         *,
         api_key: str | None = None,
         base_url: str = "https://api.search1api.com",
+        timeout: float = 60,
     ):
         """Initialize Search1API client.
 
         Args:
             api_key: API key for Search1API. Defaults to SEARCH1API_KEY env var.
             base_url: Base URL for the API.
+            timeout: Request timeout in seconds.
         """
         self.api_key = api_key or os.getenv("SEARCH1API_KEY")
         if not self.api_key:
@@ -66,6 +68,7 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
             raise ValueError(msg)
 
         self.base_url = base_url
+        self.timeout = timeout
         self.headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
@@ -121,6 +124,7 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
             f"{self.base_url}/search",
             headers=self.headers,
             json_data=payload,
+            timeout=self.timeout,
             return_type=dict,
         )
 

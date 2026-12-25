@@ -83,7 +83,7 @@ class BraveSearchConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if Brave Search credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("BRAVE_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("BRAVE_API_KEY"))
 
     def get_provider(self) -> AsyncBraveSearch:
         """Create Brave Search provider instance."""
@@ -118,8 +118,8 @@ class DataForSEOConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if DataForSEO credentials are configured."""
-        has_login = self.login is not None or bool(os.getenv("DATAFORSEO_LOGIN"))
-        has_password = self.password is not None or bool(os.getenv("DATAFORSEO_PASSWORD"))
+        has_login = bool(self.login) or bool(os.getenv("DATAFORSEO_LOGIN"))
+        has_password = bool(self.password) or bool(os.getenv("DATAFORSEO_PASSWORD"))
         return has_login and has_password
 
     def get_provider(self) -> AsyncDataForSEOClient:
@@ -150,7 +150,7 @@ class ExaConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if Exa credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("EXA_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("EXA_API_KEY"))
 
     def get_provider(self) -> AsyncExaClient:
         """Create Exa provider instance."""
@@ -178,7 +178,7 @@ class JigsawStackConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if JigsawStack credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("JIGSAWSTACK_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("JIGSAWSTACK_API_KEY"))
 
     def get_provider(self) -> AsyncJigsawStackClient:
         """Create JigsawStack provider instance."""
@@ -204,16 +204,26 @@ class KagiConfig(BaseSearchProviderConfig):
     base_url: str = Field(default="https://kagi.com/api/v1", title="Base URL")
     """Base URL for the Search API (v1)."""
 
+    summarizer_base_url: str = Field(
+        default="https://kagi.com/api/v0",
+        title="Summarizer Base URL",
+    )
+    """Base URL for the legacy Universal Summarizer API (v0)."""
+
     def is_configured(self) -> bool:
         """Check if Kagi credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("KAGI_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("KAGI_API_KEY"))
 
     def get_provider(self) -> AsyncKagiClient:
         """Create Kagi provider instance."""
         from searchly.providers.kagi_provider.client import AsyncKagiClient
 
         api_key = self.api_key.get_secret_value() if self.api_key else None
-        return AsyncKagiClient(api_key=api_key, base_url=self.base_url)
+        return AsyncKagiClient(
+            api_key=api_key,
+            base_url=self.base_url,
+            summarizer_base_url=self.summarizer_base_url,
+        )
 
 
 class LinkUpConfig(BaseSearchProviderConfig):
@@ -232,16 +242,19 @@ class LinkUpConfig(BaseSearchProviderConfig):
     base_url: str = Field(default="https://api.linkup.so/v1", title="Base URL")
     """Base URL for the API."""
 
+    timeout: float = Field(default=60, gt=0, title="Timeout")
+    """Request timeout in seconds."""
+
     def is_configured(self) -> bool:
         """Check if LinkUp credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("LINKUP_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("LINKUP_API_KEY"))
 
     def get_provider(self) -> AsyncLinkUpClient:
         """Create LinkUp provider instance."""
         from searchly.providers.linkup_provider.client import AsyncLinkUpClient
 
         api_key = self.api_key.get_secret_value() if self.api_key else None
-        return AsyncLinkUpClient(api_key=api_key, base_url=self.base_url)
+        return AsyncLinkUpClient(api_key=api_key, base_url=self.base_url, timeout=self.timeout)
 
 
 class Search1Config(BaseSearchProviderConfig):
@@ -263,16 +276,19 @@ class Search1Config(BaseSearchProviderConfig):
     )
     """Base URL for the API."""
 
+    timeout: float = Field(default=60, gt=0, title="Timeout")
+    """Request timeout in seconds."""
+
     def is_configured(self) -> bool:
         """Check if Search1API credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("SEARCH1API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("SEARCH1API_KEY"))
 
     def get_provider(self) -> AsyncSearch1API:
         """Create Search1API provider instance."""
         from searchly.providers.search1_provider.client import AsyncSearch1API
 
         api_key = self.api_key.get_secret_value() if self.api_key else None
-        return AsyncSearch1API(api_key=api_key, base_url=self.base_url)
+        return AsyncSearch1API(api_key=api_key, base_url=self.base_url, timeout=self.timeout)
 
 
 class SerpAPIConfig(BaseSearchProviderConfig):
@@ -290,7 +306,7 @@ class SerpAPIConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if SerpAPI credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("SERPAPI_KEY"))
+        return bool(self.api_key) or bool(os.getenv("SERPAPI_KEY"))
 
     def get_provider(self) -> AsyncSerpAPIClient:
         """Create SerpAPI provider instance."""
@@ -318,7 +334,7 @@ class SerperConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if Serper credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("SERPER_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("SERPER_API_KEY"))
 
     def get_provider(self) -> AsyncSerperClient:
         """Create Serper provider instance."""
@@ -341,16 +357,26 @@ class TavilyConfig(BaseSearchProviderConfig):
     api_key: SecretStr | None = Field(default=None, title="API Key")
     """Tavily API key. Defaults to TAVILY_API_KEY env var."""
 
+    base_url: str = Field(default="https://api.tavily.com", title="Base URL")
+    """Base URL for the API."""
+
+    timeout: float = Field(default=180, gt=0, title="Timeout")
+    """Request timeout in seconds."""
+
     def is_configured(self) -> bool:
         """Check if Tavily credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("TAVILY_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("TAVILY_API_KEY"))
 
     def get_provider(self) -> AsyncTavilyClient:
         """Create Tavily provider instance."""
         from searchly.providers.tavily_provider.client import AsyncTavilyClient
 
         api_key = self.api_key.get_secret_value() if self.api_key else None
-        return AsyncTavilyClient(api_key=api_key)
+        return AsyncTavilyClient(
+            api_key=api_key,
+            base_url=self.base_url,
+            timeout=self.timeout,
+        )
 
 
 class YouConfig(BaseSearchProviderConfig):
@@ -371,7 +397,7 @@ class YouConfig(BaseSearchProviderConfig):
 
     def is_configured(self) -> bool:
         """Check if You.com credentials are configured."""
-        return self.api_key is not None or bool(os.getenv("YOU_API_KEY"))
+        return bool(self.api_key) or bool(os.getenv("YOU_API_KEY"))
 
     def get_provider(self) -> AsyncYouClient:
         """Create You.com provider instance."""
