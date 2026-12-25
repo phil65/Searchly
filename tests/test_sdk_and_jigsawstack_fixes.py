@@ -11,7 +11,12 @@ from typing import TYPE_CHECKING, Any
 import anyenv
 import pytest
 
-from searchly import AsyncBraveSearch, AsyncExaClient, AsyncJigsawStackClient
+from searchly import (
+    AsyncBraveSearch,
+    AsyncExaClient,
+    AsyncJigsawStackClient,
+    ProviderResponseError,
+)
 
 
 if TYPE_CHECKING:
@@ -130,13 +135,11 @@ async def test_brave_disables_text_decorations_by_default(monkeypatch: pytest.Mo
 async def test_brave_retries_makes_expected_attempts(retries: int, expected_requests: int):
     """Brave retries=N makes 1 initial request plus N retries (#24)."""
     pytest.importorskip("brave_search_python_client")
-    from brave_search_python_client import BraveSearchAPIError
-
     server, base_url, seen = _start_server({}, status=500)
     try:
         client = AsyncBraveSearch(api_key="k", retries=retries, wait_time=0)
         client.client._base_url = f"{base_url}/"
-        with pytest.raises(BraveSearchAPIError):
+        with pytest.raises(ProviderResponseError):
             await client.web_search("x")
         assert len(seen) == expected_requests
     finally:

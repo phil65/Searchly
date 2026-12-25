@@ -76,7 +76,7 @@ class BraveSearchConfig(BaseSearchProviderConfig):
     """Brave Search API key. Defaults to BRAVE_API_KEY env var."""
 
     retries: int = Field(default=0, ge=0, title="Retries", examples=[0, 3, 5])
-    """Number of retries for failed requests."""
+    """Number of retries after connection errors, server errors and the per-second rate limit."""
 
     wait_time: int = Field(default=2, ge=0, title="Wait Time", examples=[1, 2, 5])
     """Time to wait between retries in seconds."""

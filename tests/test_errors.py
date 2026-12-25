@@ -19,12 +19,14 @@ from searchly import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 
 class Server(HTTPServer):
     status = 500
     body = b""
+    headers: Mapping[str, str] = {}
+    requests = 0
 
     @property
     def url(self) -> str:
@@ -35,8 +37,11 @@ class Handler(BaseHTTPRequestHandler):
     server: Server
 
     def _reply(self) -> None:
+        self.server.requests += 1
         self.rfile.read(int(self.headers.get("content-length") or 0))
         self.send_response(self.server.status)
+        for name, value in self.server.headers.items():
+            self.send_header(name, value)
         self.send_header("content-length", str(len(self.server.body)))
         self.end_headers()
         self.wfile.write(self.server.body)
@@ -144,3 +149,81 @@ async def test_error_replies(
     assert isinstance(info.value, anyenv.ResponseError)
     assert info.value.status_code == status
     assert info.value.response.text == server.body.decode()
+
+
+def _brave_error(code: str, detail: str) -> bytes:
+    return json.dumps({"type": "ErrorResponse", "error": {"code": code, "detail": detail}}).encode()
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The seconds Brave's client waited; it doesn't really wait."""
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr("searchly.providers.brave_provider.client.asyncio.sleep", sleep)
+    return waits
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [
+        (401, "UNAUTHORIZED", InvalidAPIKeyError),
+        (422, "SUBSCRIPTION_TOKEN_INVALID", BadRequestError),
+        (402, "CREDIT_EXHAUSTED", UsageLimitExceededError),
+        (429, "QUOTA_LIMITED", UsageLimitExceededError),
+    ],
+)
+async def test_brave_raises_lasting_errors_at_once(
+    server: Server, waits: list[float], status: int, code: str, error: type[Exception]
+):
+    pytest.importorskip("brave_search_python_client")
+    server.status, server.body = status, _brave_error(code, "What is wrong")
+    client = searchly.AsyncBraveSearch(api_key="k", retries=3)
+    client.client._base_url = f"{server.url}/"
+    for search in (client.web_search, client.news_search):
+        with pytest.raises(error, match=f"What is wrong .HTTP {status}."):
+            await search("q")
+    assert server.requests == 2  # noqa: PLR2004
+    assert waits == []
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "wait_time", "expected"),
+    [
+        (429, {"X-RateLimit-Reset": "1, 1419704"}, 3, [3, 3, 4, 8]),
+        (429, {"X-RateLimit-Reset": "2, 1419704"}, 0, [2, 4, 8, 16]),
+        (429, {}, 0, [1, 2, 4, 8]),
+        (503, {}, 3, [3, 3, 3, 3]),
+    ],
+)
+async def test_brave_retries_errors_that_pass(
+    server: Server,
+    waits: list[float],
+    status: int,
+    headers: dict[str, str],
+    wait_time: int,
+    expected: list[int],
+):
+    pytest.importorskip("brave_search_python_client")
+    server.status, server.headers = status, headers
+    server.body = _brave_error("RATE_LIMITED", "Too fast") if status == 429 else b"<html>"  # noqa: PLR2004
+    client = searchly.AsyncBraveSearch(api_key="k", retries=4, wait_time=wait_time)
+    client.client._base_url = f"{server.url}/"
+    with pytest.raises(ProviderResponseError):
+        await client.web_search("q")
+    assert server.requests == 5  # noqa: PLR2004
+    assert waits == expected
+
+
+async def test_brave_retries_connection_errors(waits: list[float]):
+    pytest.importorskip("brave_search_python_client")
+    from brave_search_python_client import BraveSearchAPIError
+
+    client = searchly.AsyncBraveSearch(api_key="k", retries=2)
+    client.client._base_url = "http://127.0.0.1:1/"
+    with pytest.raises(BraveSearchAPIError):
+        await client.web_search("q")
+    assert waits == [2, 2]
