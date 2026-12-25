@@ -13,6 +13,7 @@ from searchly.base import (
     WebSearchResponse,
     WebSearchResult,
 )
+from searchly.exceptions import SearchProviderError
 from searchly.http import HttpSessionMixin
 
 
@@ -202,6 +203,7 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
 
         Raises:
             ValueError: If neither url nor text is provided, or both are provided.
+            SearchProviderError: If the API response contains no summary data.
         """
         if url and text:
             msg = "Provide either url or text, not both"
@@ -210,28 +212,42 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
             msg = "Either url or text must be provided"
             raise ValueError(msg)
 
-        params: dict[str, Any] = {
+        payload: dict[str, Any] = {
             "engine": engine,
             "summary_type": summary_type,
-            "cache": str(cache).lower(),
+            "cache": cache,
         }
 
         if url:
-            params["url"] = url
+            payload["url"] = url
         if text:
-            params["text"] = text
+            payload["text"] = text
         if target_language:
-            params["target_language"] = target_language
+            payload["target_language"] = target_language
 
         endpoint = f"{self.summarizer_base_url}/summarize"
         session = await self._session()
-        data = await session.get_json(
+        data = await session.post_json(
             endpoint,
-            params=params,
+            json_data=payload,
             headers=self._summarizer_headers,
             return_type=dict,
         )
-        return data.get("data", {}).get("output", "")
+        result_data = data.get("data")
+        if not isinstance(result_data, dict):
+            errors = data.get("error")
+            if isinstance(errors, list) and errors:
+                detail = "; ".join(
+                    str(err.get("msg", err)) if isinstance(err, dict) else str(err)
+                    for err in errors
+                )
+            elif errors:
+                detail = str(errors)
+            else:
+                detail = "empty response data"
+            msg = f"Kagi summarizer error: {detail}"
+            raise SearchProviderError(msg)
+        return result_data.get("output") or ""
 
 
 async def example() -> None:
