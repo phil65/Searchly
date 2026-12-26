@@ -7,6 +7,7 @@ import pytest
 
 from searchly import (
     AsyncKagiClient,
+    AsyncLinkUpClient,
     AsyncSerpAPIClient,
     AsyncSerperClient,
     AsyncTavilyClient,
@@ -52,6 +53,79 @@ class FakeErrorResponse:
 
     def json(self) -> dict[str, Any]:
         return self._body
+
+
+@pytest.mark.parametrize(
+    ("mode", "reply", "options", "answer", "structured_data", "snippet"),
+    [
+        (
+            "searchResults",
+            {
+                "results": [
+                    {"name": "Example", "url": "https://example.com", "content": "Page text"}
+                ]
+            },
+            {},
+            None,
+            None,
+            "Page text",
+        ),
+        (
+            "sourcedAnswer",
+            {
+                "answer": "Example answer",
+                "sources": [
+                    {"name": "Example", "url": "https://example.com", "snippet": "Answer source"}
+                ],
+            },
+            {},
+            "Example answer",
+            None,
+            "Answer source",
+        ),
+        ("structured", {"value": 42}, {}, None, {"value": 42}, None),
+        (
+            "structured",
+            {
+                "data": {"value": 42},
+                "sources": [
+                    {"name": "Example", "url": "https://example.com", "content": "Object source"}
+                ],
+            },
+            {"includeSources": True},
+            None,
+            {"value": 42},
+            "Object source",
+        ),
+    ],
+)
+async def test_linkup_output_formats(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    reply: dict[str, Any],
+    options: dict[str, Any],
+    answer: str | None,
+    structured_data: dict[str, Any] | None,
+    snippet: str | None,
+):
+    http = FakeHttp(monkeypatch, reply)
+    async with AsyncLinkUpClient(api_key="test") as client:
+        response = await client.web_search("test", outputType=mode, **options)
+    assert http.calls[0]["json"]["outputType"] == mode
+    assert response.results == (
+        []
+        if snippet is None
+        else [WebSearchResult(title="Example", url="https://example.com", snippet=snippet)]
+    )
+    dumped = response.model_dump()
+    if answer is None:
+        assert "answer" not in dumped
+    else:
+        assert dumped["answer"] == answer
+    if structured_data is None:
+        assert "structured_data" not in dumped
+    else:
+        assert dumped["structured_data"] == structured_data
 
 
 async def test_serper_web_and_news(monkeypatch: pytest.MonkeyPatch):

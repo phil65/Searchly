@@ -2,6 +2,7 @@
 
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from pydantic import Field
 from schemez import Schema
 
 
@@ -125,9 +126,13 @@ class NewsSearchResult(Schema):
 
 
 class WebSearchResponse(Schema):
-    """Unified web search response."""
+    """Unified results with optional provider-generated answer or structured data."""
 
     results: list[WebSearchResult]
+    answer: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    structured_data: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class NewsSearchResponse(Schema):

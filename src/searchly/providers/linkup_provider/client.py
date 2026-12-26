@@ -75,11 +75,14 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
             language: Ignored (LinkUp does not support language filtering).
             depth: Search depth, from "flash" (fastest) over "fast" and "standard" to "deep"
                 (most thorough).
-            output_type: Type of output format.
+            output_type: `searchResults` returns matching pages. `sourcedAnswer` returns
+                an answer and its sources. `structured` returns the requested object
+                and optional sources when `includeSources` is enabled.
             **kwargs: Additional LinkUp-specific options.
 
         Returns:
-            Unified web search response.
+            Search results or sources, with the answer in `answer` or the custom
+                object in `structured_data` when requested.
         """
         payload: dict[str, Any] = {
             "q": query,
@@ -96,16 +99,29 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
             timeout=self.timeout,
             return_type=dict,
         )
+        mode = payload["outputType"]
+        items = data.get("results", []) if mode == "searchResults" else data.get("sources", [])
+        answer = data.get("answer") if mode == "sourcedAnswer" else None
+        structured_data = None
+        if mode == "structured":
+            if payload.get("includeSources"):
+                structured_data = data.get("data")
+            else:
+                structured_data = data
+                items = []
+
         results = [
             WebSearchResult(
                 title=item.get("name", ""),
                 url=item.get("url", ""),
-                snippet=item.get("content", "") if item.get("content") else "",
+                snippet=item.get("content") or item.get("snippet") or "",
             )
-            for item in data.get("results", [])
+            for item in items
             if item.get("url")
         ]
-        return WebSearchResponse(results=results[:max_results])
+        return WebSearchResponse(
+            results=results[:max_results], answer=answer, structured_data=structured_data
+        )
 
 
 async def example() -> None:
