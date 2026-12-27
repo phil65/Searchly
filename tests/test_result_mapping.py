@@ -606,3 +606,42 @@ async def test_http_providers_handle_null_lists_and_fields(
     FakeHttp(monkeypatch, null_fields_reply)
     response = await getattr(client, method)("q", **kwargs)
     assert response.results == [expected_result]
+
+
+async def test_search1_prefers_crawled_content_over_snippet(monkeypatch: pytest.MonkeyPatch):
+    """Search1API prefers crawled `content` over `snippet` when present (#39)."""
+    http = FakeHttp(
+        monkeypatch,
+        {
+            "results": [
+                {
+                    "title": "Crawled",
+                    "link": "https://a.example",
+                    "snippet": "short snippet",
+                    "content": "FULL CRAWLED PAGE MARKDOWN",
+                },
+                {
+                    "title": "Uncrawled",
+                    "link": "https://b.example",
+                    "snippet": "fallback snippet",
+                    "content": None,
+                },
+                {
+                    "title": "Empty content",
+                    "link": "https://c.example",
+                    "snippet": "still fallback",
+                    "content": "",
+                },
+            ]
+        },
+    )
+    client = AsyncSearch1API(api_key="k")
+    response = await client.web_search("x", crawl_results=1)
+    assert http.calls[0]["json"]["crawl_results"] == 1
+    assert response.results == [
+        WebSearchResult(
+            title="Crawled", url="https://a.example", snippet="FULL CRAWLED PAGE MARKDOWN"
+        ),
+        WebSearchResult(title="Uncrawled", url="https://b.example", snippet="fallback snippet"),
+        WebSearchResult(title="Empty content", url="https://c.example", snippet="still fallback"),
+    ]
