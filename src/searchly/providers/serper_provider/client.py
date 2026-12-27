@@ -92,11 +92,11 @@ class AsyncSerperClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider)
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("link", ""),
-                snippet=item.get("snippet", ""),
+                title=item.get("title") or "",
+                url=item.get("link") or "",
+                snippet=item.get("snippet") or "",
             )
-            for item in data.get("organic", [])
+            for item in data.get("organic") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 
@@ -151,13 +151,13 @@ class AsyncSerperClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider)
 
         results = [
             NewsSearchResult(
-                title=item.get("title", ""),
-                url=item.get("link", ""),
-                snippet=item.get("snippet", ""),
+                title=item.get("title") or "",
+                url=item.get("link") or "",
+                snippet=item.get("snippet") or "",
                 source=item.get("source"),
                 published=item.get("date"),
             )
-            for item in data.get("news", [])
+            for item in data.get("news") or []
         ]
         return NewsSearchResponse(results=results[:max_results])
 

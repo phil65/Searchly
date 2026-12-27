@@ -134,11 +134,11 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("link", ""),
-                snippet=item.get("snippet", ""),
+                title=item.get("title") or "",
+                url=item.get("link") or "",
+                snippet=item.get("snippet") or "",
             )
-            for item in response.get("organic_results", [])
+            for item in response.get("organic_results") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 
@@ -200,9 +200,9 @@ class AsyncSerpAPIClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider
         items += [x for x in response.get("news_results") or [] if x.get("link") not in links]
         results = [
             NewsSearchResult(
-                title=item.get("title", ""),
-                url=item.get("link", ""),
-                snippet=item.get("snippet", ""),
+                title=item.get("title") or "",
+                url=item.get("link") or "",
+                snippet=item.get("snippet") or "",
                 source=item.get("source"),
                 published=item.get("published_at") or item.get("date"),
             )

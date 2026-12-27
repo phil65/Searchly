@@ -6,8 +6,10 @@ import anyenv
 import pytest
 
 from searchly import (
+    AsyncJigsawStackClient,
     AsyncKagiClient,
     AsyncLinkUpClient,
+    AsyncSearch1API,
     AsyncSerpAPIClient,
     AsyncSerperClient,
     AsyncTavilyClient,
@@ -451,3 +453,156 @@ async def test_tavily_news_results(monkeypatch: pytest.MonkeyPatch):
     assert news.results == [
         NewsSearchResult(title="N", url="https://n.example", snippet="C", published="d")
     ]
+
+
+@pytest.mark.parametrize(
+    ("client_cls", "method", "kwargs", "null_list_reply", "null_fields_reply", "expected_result"),
+    [
+        (
+            AsyncTavilyClient,
+            "web_search",
+            {},
+            {"results": None},
+            {"results": [{"title": None, "url": None, "content": None}]},
+            WebSearchResult(title="", url="", snippet=""),
+        ),
+        (
+            AsyncTavilyClient,
+            "news_search",
+            {},
+            {"results": None},
+            {"results": [{"title": None, "url": None, "content": None, "published_date": None}]},
+            NewsSearchResult(title="", url="", snippet="", published=None),
+        ),
+        (
+            AsyncSerperClient,
+            "web_search",
+            {},
+            {"organic": None},
+            {"organic": [{"title": None, "link": None, "snippet": None}]},
+            WebSearchResult(title="", url="", snippet=""),
+        ),
+        (
+            AsyncSerperClient,
+            "news_search",
+            {},
+            {"news": None},
+            {
+                "news": [
+                    {"title": None, "link": None, "snippet": None, "source": None, "date": None}
+                ]
+            },
+            NewsSearchResult(title="", url="", snippet="", source=None, published=None),
+        ),
+        (
+            AsyncSerpAPIClient,
+            "web_search",
+            {},
+            {"organic_results": None},
+            {"organic_results": [{"title": None, "link": None, "snippet": None}]},
+            WebSearchResult(title="", url="", snippet=""),
+        ),
+        (
+            AsyncSerpAPIClient,
+            "news_search",
+            {},
+            {"top_news": None, "news_results": None},
+            {
+                "news_results": [
+                    {"title": None, "link": None, "snippet": None, "source": None, "date": None}
+                ]
+            },
+            NewsSearchResult(title="", url="", snippet="", source=None, published=None),
+        ),
+        (
+            AsyncSearch1API,
+            "web_search",
+            {},
+            {"results": None},
+            {"results": [{"title": None, "link": None, "snippet": None}]},
+            WebSearchResult(title="", url="", snippet=""),
+        ),
+        (
+            AsyncJigsawStackClient,
+            "web_search",
+            {},
+            {"results": None},
+            {"results": [{"title": None, "url": None, "description": None}]},
+            WebSearchResult(title="", url="", snippet=""),
+        ),
+        (
+            AsyncLinkUpClient,
+            "web_search",
+            {},
+            {"results": None},
+            {"results": [{"name": None, "url": "https://a.example", "content": None}]},
+            WebSearchResult(title="", url="https://a.example", snippet=""),
+        ),
+        (
+            AsyncLinkUpClient,
+            "web_search",
+            {"output_type": "sourcedAnswer"},
+            {"answer": "ok", "sources": None},
+            {
+                "answer": "ok",
+                "sources": [{"name": None, "url": "https://a.example", "snippet": None}],
+            },
+            WebSearchResult(title="", url="https://a.example", snippet=""),
+        ),
+        (
+            AsyncKagiClient,
+            "web_search",
+            {},
+            {"data": {"search": None}},
+            {"data": {"search": [{"title": None, "url": "https://a.example", "snippet": None}]}},
+            WebSearchResult(title="", url="https://a.example", snippet=""),
+        ),
+        (
+            AsyncKagiClient,
+            "news_search",
+            {},
+            {"data": {"news": None}},
+            {
+                "data": {
+                    "news": [
+                        {
+                            "title": None,
+                            "url": "https://a.example",
+                            "snippet": None,
+                            "time": None,
+                        }
+                    ]
+                }
+            },
+            NewsSearchResult(
+                title="", url="https://a.example", snippet="", source=None, published=None
+            ),
+        ),
+        (
+            AsyncYouClient,
+            "web_search",
+            {},
+            {"results": {"web": None}},
+            {"results": {"web": [{"title": None, "url": None, "description": None}]}},
+            WebSearchResult(title="", url="", snippet=""),
+        ),
+    ],
+)
+async def test_http_providers_handle_null_lists_and_fields(
+    monkeypatch: pytest.MonkeyPatch,
+    client_cls: type[Any],
+    method: str,
+    kwargs: dict[str, Any],
+    null_list_reply: dict[str, Any],
+    null_fields_reply: dict[str, Any],
+    expected_result: WebSearchResult | NewsSearchResult,
+):
+    """HTTP providers coerce explicit JSON null lists and string fields (#38)."""
+    client = client_cls(api_key="k")
+    FakeHttp(monkeypatch, null_list_reply)
+    empty = await getattr(client, method)("q", **kwargs)
+    assert empty.results == []
+
+    FakeHttp(monkeypatch, null_fields_reply)
+    response = await getattr(client, method)("q", **kwargs)
+    assert response.results == [expected_result]

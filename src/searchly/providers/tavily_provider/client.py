@@ -188,11 +188,11 @@ class AsyncTavilyClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider)
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
-                snippet=item.get("content", ""),
+                title=item.get("title") or "",
+                url=item.get("url") or "",
+                snippet=item.get("content") or "",
             )
-            for item in response.get("results", [])
+            for item in response.get("results") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 
@@ -246,12 +246,12 @@ class AsyncTavilyClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider)
 
         results = [
             NewsSearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
-                snippet=item.get("content", ""),
+                title=item.get("title") or "",
+                url=item.get("url") or "",
+                snippet=item.get("content") or "",
                 published=item.get("published_date"),
             )
-            for item in response.get("results", [])
+            for item in response.get("results") or []
         ]
         return NewsSearchResponse(results=results[:max_results])
 

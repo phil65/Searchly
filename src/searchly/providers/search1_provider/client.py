@@ -130,11 +130,11 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("link", ""),
-                snippet=item.get("snippet", ""),
+                title=item.get("title") or "",
+                url=item.get("link") or "",
+                snippet=item.get("snippet") or "",
             )
-            for item in data.get("results", [])
+            for item in data.get("results") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 

@@ -101,11 +101,11 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
+                title=item.get("title") or "",
+                url=item.get("url") or "",
                 snippet=_clean_snippet(item.get("description") or ""),
             )
-            for item in data.get("results", [])
+            for item in data.get("results") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 
