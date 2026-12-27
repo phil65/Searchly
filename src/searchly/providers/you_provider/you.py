@@ -129,7 +129,7 @@ class AsyncYouClient(HttpSessionMixin, WebSearchProvider):
         )
 
         results_obj = response.get("results")
-        web_items = results_obj.get("web", []) if isinstance(results_obj, dict) else []
+        web_items = (results_obj.get("web") or []) if isinstance(results_obj, dict) else []
         results = [
             WebSearchResult(
                 title=item.get("title") or "",

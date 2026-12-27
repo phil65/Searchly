@@ -98,7 +98,8 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
             time_range: Time range filter ("day", "week", "month", "year").
             include_sites: List of sites to include in search.
             exclude_sites: List of sites to exclude from search.
-            **kwargs: Additional Search1API-specific options.
+            **kwargs: Additional Search1API-specific options (e.g. ``crawl_results``;
+                when crawled page ``content`` is returned, it is used as the snippet).
 
         Returns:
             Unified web search response.
@@ -130,11 +131,11 @@ class AsyncSearch1API(HttpSessionMixin, WebSearchProvider):
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("link", ""),
-                snippet=item.get("snippet", ""),
+                title=item.get("title") or "",
+                url=item.get("link") or "",
+                snippet=item.get("content") or item.get("snippet") or "",
             )
-            for item in data.get("results", [])
+            for item in data.get("results") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 

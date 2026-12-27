@@ -72,11 +72,11 @@ uv build
 - Ruff with a large rule set (`pyproject.toml`), line length 100, preview formatting.
 - All clients are async; constructor args are keyword-only; API key falls back to an env var
   and a missing key raises `ValueError` (Tavily: `MissingAPIKeyError`).
-- Unsupported filters (e.g. language on Exa, country on JigsawStack) are accepted and ignored,
-  so every client satisfies the protocol signature. Where an API has its own name or format for
-  a common option, the client maps it (Brave language codes, Exa `user_location`, Tavily country
-  names, LinkUp `maxResults`) and caps `max_results` at the API's limit. Provider-specific
-  options are extra keyword args.
+- Unsupported filters (e.g. language on Exa and JigsawStack, country on Search1API) are accepted
+  and ignored, so every client satisfies the protocol signature. Where an API has its own name or
+  format for a common option, the client maps it (Brave language codes, Exa `user_location`,
+  JigsawStack `country_code`, Tavily country names, LinkUp `maxResults`) and caps `max_results` at
+  the API's limit. Provider-specific options are extra keyword args.
 - Optional SDKs (`brave_search_python_client`, `exa_py`) are imported inside `__init__`, so
   `import searchly` works without the extras; instantiating the client then raises `ImportError`.
 

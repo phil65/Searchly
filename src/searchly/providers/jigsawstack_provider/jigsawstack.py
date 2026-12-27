@@ -19,6 +19,46 @@ from searchly.http import HttpSessionMixin
 
 SafeSearchSetting = Literal["moderate", "strict", "off"]
 
+# JigsawStack's `country_code` expects ISO 3166-1 alpha-3 codes (e.g. "USA", "FRA").
+JIGSAWSTACK_COUNTRIES: dict[str, str] = {
+    "AR": "ARG",
+    "AU": "AUS",
+    "AT": "AUT",
+    "BE": "BEL",
+    "BR": "BRA",
+    "CA": "CAN",
+    "CL": "CHL",
+    "CN": "CHN",
+    "DK": "DNK",
+    "FI": "FIN",
+    "FR": "FRA",
+    "DE": "DEU",
+    "HK": "HKG",
+    "IN": "IND",
+    "ID": "IDN",
+    "IT": "ITA",
+    "JP": "JPN",
+    "KR": "KOR",
+    "MY": "MYS",
+    "MX": "MEX",
+    "NL": "NLD",
+    "NZ": "NZL",
+    "NO": "NOR",
+    "PH": "PHL",
+    "PL": "POL",
+    "PT": "PRT",
+    "RU": "RUS",
+    "SA": "SAU",
+    "ZA": "ZAF",
+    "ES": "ESP",
+    "SE": "SWE",
+    "CH": "CHE",
+    "TW": "TWN",
+    "TR": "TUR",
+    "GB": "GBR",
+    "US": "USA",
+}
+
 _STRONG_TAG_RE = re.compile(r"</?strong>", re.IGNORECASE)
 
 
@@ -30,8 +70,9 @@ def _clean_snippet(text: str) -> str:
 class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
     """Async client for JigsawStack API.
 
-    Note: JigsawStack does not support country/language filtering.
-    These parameters are accepted for protocol compatibility but are ignored.
+    Note: JigsawStack localizes results by country (sent as ISO 3166-1 alpha-3
+    ``country_code``) but has no language filter: ``language`` is accepted for
+    protocol compatibility and ignored.
     """
 
     def __init__(
@@ -71,7 +112,8 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
         Args:
             query: Search query string.
             max_results: Maximum number of results to return.
-            country: Ignored (JigsawStack does not support country filtering).
+            country: Country code for regional results (mapped to JigsawStack's
+                ISO 3166-1 alpha-3 ``country_code``, unless ``country_code`` is passed).
             language: Ignored (JigsawStack does not support language filtering).
             ai_overview: Let JigsawStack generate an overview. It isn't part of the
                 response, but costs time and tokens.
@@ -90,6 +132,8 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
             "max_results": max_results,
             **kwargs,
         }
+        if country:
+            payload.setdefault("country_code", JIGSAWSTACK_COUNTRIES.get(country, country))
 
         session = await self._session()
         data = await session.post_json(
@@ -101,11 +145,11 @@ class AsyncJigsawStackClient(HttpSessionMixin, WebSearchProvider):
 
         results = [
             WebSearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
+                title=item.get("title") or "",
+                url=item.get("url") or "",
                 snippet=_clean_snippet(item.get("description") or ""),
             )
-            for item in data.get("results", [])
+            for item in data.get("results") or []
         ]
         return WebSearchResponse(results=results[:max_results])
 

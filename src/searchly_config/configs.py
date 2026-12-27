@@ -164,7 +164,7 @@ class JigsawStackConfig(BaseSearchProviderConfig):
     """JigsawStack provider configuration.
 
     Uses the JigsawStack API for web search.
-    Limited filtering options.
+    Supports country filtering (no language filter).
     """
 
     type: Literal["jigsawstack"] = Field("jigsawstack", init=False)

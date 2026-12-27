@@ -100,7 +100,7 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
             return_type=dict,
         )
         mode = payload["outputType"]
-        items = data.get("results", []) if mode == "searchResults" else data.get("sources", [])
+        items = (data.get("results") if mode == "searchResults" else data.get("sources")) or []
         answer = data.get("answer") if mode == "sourcedAnswer" else None
         structured_data = None
         if mode == "structured":
@@ -112,8 +112,8 @@ class AsyncLinkUpClient(HttpSessionMixin, WebSearchProvider):
 
         results = [
             WebSearchResult(
-                title=item.get("name", ""),
-                url=item.get("url", ""),
+                title=item.get("name") or "",
+                url=item.get("url") or "",
                 snippet=item.get("content") or item.get("snippet") or "",
             )
             for item in items

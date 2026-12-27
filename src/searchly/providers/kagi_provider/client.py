@@ -120,7 +120,7 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
         )
 
         data = response.get("data")
-        items = data.get("search", []) if isinstance(data, dict) else []
+        items = (data.get("search") or []) if isinstance(data, dict) else []
         # `extract` replaces snippets by the pages' Markdown, where `&lt;` has to stay.
         plain_snippet = str if kwargs.get("extract") else _plain
         results = [
@@ -165,7 +165,7 @@ class AsyncKagiClient(HttpSessionMixin, WebSearchProvider, NewsSearchProvider):
         )
 
         data = response.get("data")
-        items = data.get("news", []) if isinstance(data, dict) else []
+        items = (data.get("news") or []) if isinstance(data, dict) else []
         results: list[NewsSearchResult] = []
         for item in items:
             if not isinstance(item, dict) or not item.get("url"):
