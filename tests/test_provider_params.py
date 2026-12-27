@@ -197,3 +197,24 @@ async def test_jigsawstack_sends_max_results(posted: list[Any]):
     client = AsyncJigsawStackClient(api_key="test")
     await client.web_search("x", max_results=7)
     assert posted[0]["max_results"] == 7  # noqa: PLR2004
+
+
+async def test_jigsawstack_maps_country_to_country_code(posted: list[Any]):
+    """JigsawStack maps `country` to ISO 3166-1 alpha-3 `country_code` (#28)."""
+    import typing
+
+    from searchly.base import CountryCode
+    from searchly.providers.jigsawstack_provider.jigsawstack import (
+        JIGSAWSTACK_COUNTRIES,
+        AsyncJigsawStackClient,
+    )
+
+    assert set(JIGSAWSTACK_COUNTRIES) == set(typing.get_args(CountryCode))
+
+    client = AsyncJigsawStackClient(api_key="test")
+    await client.web_search("x", country="FR")
+    await client.web_search("x")
+    await client.web_search("x", country="FR", country_code="BEN")
+    assert posted[0]["country_code"] == "FRA"
+    assert "country_code" not in posted[1]
+    assert posted[2]["country_code"] == "BEN"
